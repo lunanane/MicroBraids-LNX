@@ -17,3 +17,6 @@ README); the `.bin` is the same firmware for an ST-Link at `0x08004000`.
 ([response curves](step2/step2-filter-response.png)). The menu's version entry
 reads `LNX2`. Out-of-range settings are clipped instead of resetting everything,
 so calibration survives. Not yet tested on hardware.
+
+Note: the load display in `ubraids-step1-profile` never appears (every display
+refresh reset its idle timer). Fixed in `ubraids-step2-profile`.

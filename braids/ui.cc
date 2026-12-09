@@ -103,7 +103,7 @@ void Ui::RefreshDisplay() {
         // Profiling build: once the shape has been left alone for a moment,
         // show its peak render load instead of its name ("L 73", "L100").
         if (setting_ == SETTING_OSCILLATOR_SHAPE &&
-            queue_.idle_time() > 1500) {
+            system_clock.milliseconds() - last_input_time_ > 1500) {
           char text[] = "L   ";
           uint8_t load = load_;
           if (load >= 100) {
@@ -322,6 +322,9 @@ void Ui::DoEvents() {
     } else if (e.control_type == CONTROL_ENCODER) {
       OnIncrement(e);
     }
+#ifdef PROFILE_LOAD
+    last_input_time_ = system_clock.milliseconds();
+#endif  // PROFILE_LOAD
     refresh_display_ = true;
   }
   if (queue_.idle_time() > 1000) {

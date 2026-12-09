@@ -136,6 +136,9 @@ class Ui {
   MacroOscillatorShape meta_shape_;
 #ifdef PROFILE_LOAD
   uint8_t load_;
+  // Time of the last encoder event. The event queue's own idle time cannot
+  // be used: every display refresh touches it.
+  uint32_t last_input_time_;
 #endif  // PROFILE_LOAD
 
   DISALLOW_COPY_AND_ASSIGN(Ui);
