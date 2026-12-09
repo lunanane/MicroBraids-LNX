@@ -141,8 +141,8 @@ enum Setting {
   SETTING_ENV_ASYM,
   SETTING_SIGNATURE,
   SETTING_BRIGHTNESS,
-  SETTING_AD_ATTACK,
-  SETTING_AD_DECAY,
+  SETTING_FILTER_TYPE,  // was AD attack (now on the FINE knob): same byte
+  SETTING_FILTER_RESONANCE,  // was AD decay: same byte
   SETTING_AD_FM,
   SETTING_AD_COLOR,
   SETTING_AD_VCA,
@@ -161,7 +161,7 @@ struct SettingsData {
   uint8_t shape;
   uint8_t resolution;
   uint8_t sample_rate;
-  uint8_t ad_timbre;
+  uint8_t ad_timbre;  // envelope -> filter cutoff (-> timbre if filter off)
   uint8_t auto_trig;
   uint8_t trig_delay;
   uint8_t meta_modulation;
@@ -172,8 +172,8 @@ struct SettingsData {
   uint8_t env_asym;  // was vco_drift: same byte, so saved calibration survives
   uint8_t signature;
   uint8_t brightness;
-  uint8_t ad_attack;
-  uint8_t ad_decay;
+  uint8_t filter_type;  // was ad_attack
+  uint8_t filter_resonance;  // was ad_decay
   uint8_t ad_fm;
   uint8_t ad_color;
   uint8_t ad_vca;

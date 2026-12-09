@@ -30,6 +30,7 @@
 
 #include <cstring>
 
+#include "braids/filter.h"
 #include "stmlib/system/storage.h"
 #include "stmlib/utils/murmurhash3.h"
 
@@ -43,7 +44,7 @@ const SettingsData kInitSettings = {
   RESOLUTION_16_BIT,
   SAMPLE_RATE_96K,
   
-  0,  // AD->timbre
+  0,  // AD->filter cutoff (->timbre when the filter is off)
   false,  // Trig source
   1,  // Trig delay
   false,  // Meta modulation
@@ -56,8 +57,8 @@ const SettingsData kInitSettings = {
   false,
   
   2,  // Brightness
-  0,  // AD attack
-  5,  // AD decay
+  0,  // Filter type: LP12
+  5,  // Filter resonance
   0,  // AD->FM
   0,  // AD->COLOR
   0,  // AD->VCA
@@ -78,16 +79,14 @@ void Settings::Init() {
   if (!storage.ParsimoniousLoad(&data_, &version_token_)) {
     Reset();
   }
-  bool settings_within_range = true;
+  // A value out of range (a byte that meant something else in an older
+  // firmware) is clipped into range instead of triggering a full reset,
+  // which would also throw away the calibration.
   for (int32_t i = 0; i <= SETTING_LAST_EDITABLE_SETTING; ++i) {
     const Setting setting = static_cast<Setting>(i);
-    const SettingMetadata& setting_metadata = metadata(setting);
-    uint8_t value = GetValue(setting);
-    settings_within_range = settings_within_range && \
-        value >= setting_metadata.min_value && \
-        value <= setting_metadata.max_value;
+    SetValue(setting, metadata(setting).Clip(GetValue(setting)));
   }
-  settings_within_range = settings_within_range && data_.magic_byte == 'M';
+  bool settings_within_range = data_.magic_byte == 'M';
   for (int i = 0; i < 2; ++i) {
     settings_within_range = settings_within_range && \
         data_.parameter_cv_scale[i] > 16384;
@@ -263,6 +262,13 @@ const char* const quantization_values[] = {
     "KTOD",
     "JOGE" };
 
+const char* const filter_type_values[] = {
+    "LP12",
+    "LP24",
+    "BP12",
+    "HP12",
+    "OFF " };
+
 const char* const trig_source_values[] = { "EXT.", "AUTO" };
 
 const char* const pitch_range_values[] = {
@@ -311,7 +317,7 @@ const SettingMetadata Settings::metadata_[] = {
   { 0, MACRO_OSC_SHAPE_LAST - 2, "WAVE", algo_values },
   { 0, RESOLUTION_LAST - 1, "BITS", bits_values },
   { 0, SAMPLE_RATE_LAST - 1, "RATE", rates_values },
-  { 0, 15, "\x8F""TIM", zero_to_fifteen_values },
+  { 0, 15, "\x8F""FLT", zero_to_fifteen_values },
   { 0, 1, "TSRC", trig_source_values },
   { 0, 6, "TDLY", trig_delay_values },
   { 0, 1, "META", boolean_values },
@@ -322,8 +328,8 @@ const SettingMetadata Settings::metadata_[] = {
   { 0, 15, "ASYM", zero_to_fifteen_values },
   { 0, 4, "SIGN", intensity_values },
   { 0, 2, "BRIG", brightness_values },
-  { 0, 15, "\x8F""ATT", zero_to_fifteen_values },
-  { 0, 15, "\x8F""DEC", zero_to_fifteen_values },
+  { 0, FILTER_LAST - 1, "FILT", filter_type_values },
+  { 0, 15, "RESO", zero_to_fifteen_values },
   { 0, 15, "\x8F""FM ", zero_to_fifteen_values },
   { 0, 15, "\x8F""COL", zero_to_fifteen_values },
   { 0, 15, "\x8F""VCA", zero_to_fifteen_values },
@@ -331,13 +337,15 @@ const SettingMetadata Settings::metadata_[] = {
   { 0, 0, "CAL.", NULL },
   { 0, 0, "    ", NULL },  // Placeholder for CV tester
   { 0, 0, "    ", NULL },  // Placeholder for marquee
-  { 0, 0, "v1.9", NULL },  // Placeholder for version string
+  { 0, 0, "LNX2", NULL },  // Version string: MicroBraids-LNX step 2
 };
 
 /* static */
 const Setting Settings::settings_order_[] = {
   SETTING_OSCILLATOR_SHAPE,
   SETTING_META_MODULATION,
+  SETTING_FILTER_TYPE,
+  SETTING_FILTER_RESONANCE,
   SETTING_RESOLUTION,
   SETTING_SAMPLE_RATE,
   SETTING_TRIG_SOURCE,

@@ -39,6 +39,7 @@
 #include "braids/drivers/system.h"
 #include "braids/envelope.h"
 #include "braids/envelope_morph.h"
+#include "braids/filter.h"
 #include "braids/macro_oscillator.h"
 #include "braids/quantizer.h"
 #include "braids/signature_waveshaper.h"
@@ -58,6 +59,7 @@ const size_t kBlockSize = 24;
 
 MacroOscillator osc;
 Envelope envelope;
+Filter filter;
 Adc adc;
 Dac dac;
 DebugPin debug_pin;
@@ -182,6 +184,7 @@ void Init() {
   current_sample = 0;
   
   envelope.Init();
+  filter.Init();
   ws.Init(GetUniqueId(1));
 #ifdef PROFILE_LOAD
   ProfileInit();
@@ -221,6 +224,46 @@ int32_t VcaGain(uint32_t envelope) {
   }
   // depth 15: gain = y. Lower depths keep part of the sound always open.
   return 65535 - (((65535 - y) * depth) / 15);
+}
+
+// With the filter on, the COLOR knob walks one path through the oscillator's
+// TIMBRE x COLOR plane (TIMBRE is the filter cutoff now). Timbre leads and
+// color follows: the bottom of the knob is the plainest sound (timbre 0,
+// color low), first timbre opens while color dips, then color catches up,
+// and the top is both at full.
+const int16_t kColorPath[5][2] = {
+  // timbre, color
+  { 0, 8192 },
+  { 14000, 6000 },
+  { 22000, 16384 },
+  { 27000, 28000 },
+  { 32767, 32767 },
+};
+
+void ColorPath(int32_t position, uint16_t* parameters) {
+  CONSTRAIN(position, 0, 32767);
+  int32_t segment = position >> 13;  // 0..3
+  int32_t frac = position & 8191;
+  for (int i = 0; i < 2; ++i) {
+    int32_t a = kColorPath[segment][i];
+    int32_t b = kColorPath[segment + 1][i];
+    parameters[i] = a + ((b - a) * frac >> 13);
+  }
+}
+
+// Filter cutoff, in 1/128 semitones. The TIMBRE knob (plus its jack through
+// the small attenuverter next to it) spans 20 Hz to 13 kHz; the envelope
+// adds up to 8 octaves (envelope -> FLT setting) and the cutoff follows the
+// played note at half rate around middle C.
+int32_t FilterCutoff(int32_t knob, uint32_t envelope, int32_t pitch) {
+  static int32_t knob_lp = 0;
+  CONSTRAIN(knob, 0, 32767);
+  knob_lp += (knob - knob_lp) >> 3;  // trims ADC noise, ~2 ms
+  int32_t note = 1984 + (knob_lp * 225 >> 9);  // 15.5 .. 128 semitones
+  note += static_cast<int32_t>(envelope) *
+      settings.GetValue(SETTING_AD_TIMBRE) * 819 >> 16;
+  note += (pitch - (60 << 7)) >> 1;
+  return note;
 }
 
 void RenderBlock() {
@@ -268,14 +311,24 @@ void RenderBlock() {
     osc.set_shape(settings.shape());
   }
   
-  // Set timbre and color: CV + internal modulation.
+  // Set timbre and color: CV + internal modulation. With the filter on,
+  // TIMBRE is the cutoff and COLOR (+ envelope -> COL) walks the color path;
+  // with the filter off, both knobs work as on a stock Braids.
+  FilterType filter_type = static_cast<FilterType>(
+      settings.GetValue(SETTING_FILTER_TYPE));
   uint16_t parameters[2];
-  for (uint16_t i = 0; i < 2; ++i) {
-    int32_t value = settings.adc_to_parameter(i, adc.channel(i));
-    Setting ad_mod_setting = i == 0 ? SETTING_AD_TIMBRE : SETTING_AD_COLOR;
-    value += ad_value * settings.GetValue(ad_mod_setting) >> 5;
-    CONSTRAIN(value, 0, 32767);
-    parameters[i] = value;
+  if (filter_type != FILTER_OFF) {
+    int32_t position = settings.adc_to_parameter(1, adc.channel(1));
+    position += ad_value * settings.GetValue(SETTING_AD_COLOR) >> 5;
+    ColorPath(position, parameters);
+  } else {
+    for (uint16_t i = 0; i < 2; ++i) {
+      int32_t value = settings.adc_to_parameter(i, adc.channel(i));
+      Setting ad_mod_setting = i == 0 ? SETTING_AD_TIMBRE : SETTING_AD_COLOR;
+      value += ad_value * settings.GetValue(ad_mod_setting) >> 5;
+      CONSTRAIN(value, 0, 32767);
+      parameters[i] = value;
+    }
   }
   osc.set_parameters(parameters[0], parameters[1]);
   
@@ -309,7 +362,10 @@ void RenderBlock() {
   if (settings.vco_flatten()) {
     pitch = Interpolate88(lut_vco_detune, pitch << 2);
   }
-  osc.set_pitch(pitch + settings.pitch_transposition());
+  pitch += settings.pitch_transposition();
+  osc.set_pitch(pitch);
+  int32_t cutoff = filter_type == FILTER_OFF ? 0 : FilterCutoff(
+      settings.adc_to_parameter(0, adc.channel(0)), ad_value, pitch);
 
   if (trigger_flag) {
     osc.Strike();
@@ -330,17 +386,29 @@ void RenderBlock() {
   
   osc.Render(sync_buffer, render_buffer, kBlockSize);
   
-  // Copy to DAC buffer with sample rate and bit reduction applied.
+  // Sample rate and bit reduction, then the filter (which also smooths
+  // the reduction's steps), then the VCA and the signature waveshaper.
   int16_t held_sample = 0;
   size_t decimation_factor = decimation_factors[settings.data().sample_rate];
   uint16_t bit_mask = bit_reduction_masks[settings.data().resolution];
+  if (decimation_factor != 1 || bit_mask != 0xffff) {
+    for (size_t i = 0; i < kBlockSize; ++i) {
+      if ((i % decimation_factor) == 0) {
+        held_sample = render_buffer[i] & bit_mask;
+      }
+      render_buffer[i] = held_sample;
+    }
+  }
+  filter.Process(
+      filter_type,
+      cutoff,
+      settings.GetValue(SETTING_FILTER_RESONANCE),
+      render_buffer,
+      kBlockSize);
   int32_t gain = VcaGain(ad_value);
   uint16_t signature = settings.signature() * settings.signature() * 4095;
   for (size_t i = 0; i < kBlockSize; ++i) {
-    if ((i % decimation_factor) == 0) {
-      held_sample = render_buffer[i] & bit_mask;
-    }
-    int16_t sample = held_sample * gain_lp >> 16;
+    int16_t sample = render_buffer[i] * gain_lp >> 16;
     gain_lp += (gain - gain_lp) >> 4;
     int16_t warped = ws.Transform(sample);
     render_buffer[i] = Mix(sample, warped, signature);
