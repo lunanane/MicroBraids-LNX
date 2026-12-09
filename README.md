@@ -6,7 +6,7 @@ by Émilie Gillet ([pichenettes/eurorack](https://github.com/pichenettes/eurorac
 MIT licence) and runs on any hardware that runs stock Braids. No hardware
 modifications are needed.
 
-Firmware updates are in [Releases](../../releases).
+Firmware updates are in [firmware/](firmware).
 
 ## What is different from stock Braids
 
