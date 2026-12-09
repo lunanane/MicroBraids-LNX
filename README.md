@@ -1,53 +1,61 @@
-Mutable Instruments' Eurorack Modules.
+# MicroBraids-LNX
 
-* [Beads](http://mutable-instruments.net/modules/beads): Texture synthesizer (1).
-* [Blades](http://mutable-instruments.net/modules/blades): Dual multimode filter.
-* [Blinds](http://mutable-instruments.net/modules/blinds): Quad VC-polarizer.
-* [Braids](http://mutable-instruments.net/modules/braids): Macro-oscillator.
-* [Branches](http://mutable-instruments.net/modules/branches): Dual Bernoulli gate.
-* [Clouds](http://mutable-instruments.net/modules/clouds): Texture synthesizer.
-* [Ears](http://mutable-instruments.net/modules/ears): Contact microphone.
-* [Edges](http://mutable-instruments.net/modules/edges): Quad chiptune digital oscillator.
-* [Elements](http://mutable-instruments.net/modules/elements): Modal synthesizer.
-* [Frames](http://mutable-instruments.net/modules/frames): Keyframer/mixer.
-* [Grids](http://mutable-instruments.net/modules/grids): Topographic drum sequencer.
-* [Kinks](http://mutable-instruments.net/modules/kinks): Utility module - rectifier, analog logic, S&H, noise.
-* [Links](http://mutable-instruments.net/modules/links): Utility module - buffer, mixer.
-* [Marbles](http://mutable-instruments.net/modules/marbles): Random sampler.
-* [Peaks](http://mutable-instruments.net/modules/peaks): Dual trigger converter.
-* [Plaits](http://mutable-instruments.net/modules/plaits): Macro oscillator.
-* [Rings](http://mutable-instruments.net/modules/rings): Resonator.
-* [Ripples](http://mutable-instruments.net/modules/ripples): Liquid 2-pole BP, 2-pole LP and 4-pole LP filter.
-* [Shades](http://mutable-instruments.net/modules/shades): Triple attenuverter.
-* [Shelves](http://mutable-instruments.net/modules/shelves): EQ filter.
-* [Stages](http://mutable-instruments.net/modules/stages): Segment generator.
-* [Streams](http://mutable-instruments.net/modules/streams): Dual dynamics gate.
-* [Tides](http://mutable-instruments.net/modules/tides): Tidal modulator.
-* [Veils](http://mutable-instruments.net/modules/veils): Quad VCA.
-* [Volts](http://mutable-instruments.net/modules/volts): +5V power module.
-* [Warps](http://mutable-instruments.net/modules/warps): Meta-modulator.
-* [Yarns](http://mutable-instruments.net/modules/yarns): MIDI interface.
+Custom firmware for the **uBraids / microBraids** (Magpie Modular, rev 2), an 8HP
+build of Mutable Instruments Braids. It is based on the original Braids firmware
+by Émilie Gillet ([pichenettes/eurorack](https://github.com/pichenettes/eurorack),
+MIT licence) and runs on any hardware that runs stock Braids. No hardware
+modifications are needed.
 
-(1) Code provided as is, builds on a Desktop platform but not verified to build and run on a module. Install at your own risks.
+Firmware updates are in [Releases](../../releases).
 
-License
-=======
+## What is different from stock Braids
 
-Code (AVR projects): GPL3.0.
+| Control | Stock Braids | MicroBraids-LNX |
+|---|---|---|
+| V/OCT + COARSE | pitch | pitch, **always snapped to semitones** |
+| FINE | fine tune | **envelope morph**: click → ringing pluck → pad → reverse swell |
+| FM jack | pitch FM | preset CV input (planned); no longer moves the pitch |
+| Menu `VCA` | envelope → VCA on/off | envelope → VCA **depth 0–15** |
+| Menu `ASYM` | (was `DRFT`, VCO drift) | envelope asymmetry on the VCA: floor offset + curve bend |
+| Menu `ATT`, `DEC` | attack, decay | removed (set by FINE) |
 
-Code (STM32F projects): MIT license.
+The quantizer is never off: `QNTZ` at the first position snaps to semitones, the
+other scales work as before, with a little more hysteresis so a noisy CV or a
+nudged COARSE knob does not flip between notes. Saved calibration is kept.
 
-Hardware: cc-by-sa-3.0
+Planned: filter (cutoff on TIMBRE, resonance and type in the menu, separate
+envelope depth), a combined timbre/colour path on COLOR, and up to 127 presets
+recalled by the CV on the FM jack.
 
-By: Emilie Gillet (emilie.o.gillet@gmail.com)
+## Installing (audio update)
 
-Guidelines for derivative works
-===============================
+1. Turn the FM knob fully clockwise (the updater listens on the FM jack).
+2. Hold the encoder while powering on; the display shows `RDY`.
+3. Patch your computer's audio out to the FM jack and play the `.wav` loud,
+   with no effects or EQ.
+4. When it finishes, press the encoder.
 
-**Mutable Instruments is a registered trademark.**
+The `-profile` builds show the CPU load of the current model: pick a model,
+leave the encoder alone for 1.5 s, and the display shows `L xx` (percent of the
+time available per audio block).
 
-The name "Mutable Instruments" should not be used on any of the derivative works you create from these files.
+## Building
 
-We do not recommend you to keep the original name of the Mutable Instruments module for your derivative works.
+```
+tools/ubraids_build.sh <name> [-DPROFILE_LOAD]
+```
 
-For example, your 5U adaptation of Mutable Instruments Clouds can be called "Foobar Modular - Particle Generator".
+Needs `arm-none-eabi-gcc` (tested with 10.3-2021.10; set `TOOLCHAIN_PATH`) and
+Python 2.7 with numpy for the audio encoder. Writes
+`../microBraids-builds/ubraids-<name>.{bin,wav}`. Host checks for the envelope
+and the quantizer: `test_host/morph_test.cc`.
+
+Only the `braids/` firmware is changed; the rest of the original repository is
+kept as it was ([README.eurorack.md](README.eurorack.md)).
+
+## Licence
+
+Code: MIT, © Émilie Gillet (original Braids firmware) and the MicroBraids-LNX
+changes. Mutable Instruments is a trademark of its owner; this project is not
+affiliated with or supported by Mutable Instruments. Please do not ask Mutable
+Instruments or Magpie Modular for support with this firmware.
