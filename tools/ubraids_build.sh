@@ -18,3 +18,8 @@ make -f braids/makefile TOOLCHAIN_PATH="$TP" PROJECT_CONFIGURATION="-Wno-error $
 PYTHONPATH=. py -2.7 stm_audio_bootloader/qpsk/encoder.py -s 48000 -b 12000 -c 6000 -p 256 \
   -o "$OUT/ubraids-$NAME.wav" "$OUT/ubraids-$NAME.bin"
 ls -la "$OUT/ubraids-$NAME".*
+# Copy the update file to the OneDrive eurorack library (skip if absent).
+ONEDRIVE=${UBRAIDS_ONEDRIVE:-/d/OneDrive/CodeLibraries/eurorack/uBraids}
+if [ -d "$ONEDRIVE" ]; then
+  cp "$OUT/ubraids-$NAME.wav" "$ONEDRIVE/" && echo "copied to $ONEDRIVE"
+fi
