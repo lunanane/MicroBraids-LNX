@@ -95,9 +95,12 @@ int32_t Quantizer::Process(int32_t pitch, int32_t root) {
       }
     }
     codeword_ = codebook_[q];
-    // Enlarge the current voronoi cell a bit for hysteresis.
-    previous_boundary_ = (9 * codebook_[q - 1] + 7 * codeword_) >> 4;
-    next_boundary_ = (9 * codebook_[q + 1] + 7 * codeword_) >> 4;
+    // Enlarge the current voronoi cell for hysteresis: the boundary sits at
+    // 5/8 of the way to the neighbour (Braids used 9/16). For semitones that
+    // is 12.5 cents past the midpoint, about four ADC steps, so a noisy
+    // reading or a nudged COARSE knob does not flip between two notes.
+    previous_boundary_ = (5 * codebook_[q - 1] + 3 * codeword_) >> 3;
+    next_boundary_ = (5 * codebook_[q + 1] + 3 * codeword_) >> 3;
     pitch = codeword_;
   }
   pitch += root;

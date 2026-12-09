@@ -38,10 +38,10 @@
 #include "braids/drivers/internal_adc.h"
 #include "braids/drivers/system.h"
 #include "braids/envelope.h"
+#include "braids/envelope_morph.h"
 #include "braids/macro_oscillator.h"
 #include "braids/quantizer.h"
 #include "braids/signature_waveshaper.h"
-#include "braids/vco_jitter_source.h"
 #include "braids/ui.h"
 
 #include "braids/quantizer_scales.h"
@@ -66,7 +66,6 @@ InternalAdc internal_adc;
 Quantizer quantizer;
 SignatureWaveshaper ws;
 System sys;
-VcoJitterSource jitter_source;
 Ui ui;
 
 uint8_t current_scale = 0xff;
@@ -184,7 +183,6 @@ void Init() {
   
   envelope.Init();
   ws.Init(GetUniqueId(1));
-  jitter_source.Init();
 #ifdef PROFILE_LOAD
   ProfileInit();
 #endif  // PROFILE_LOAD
@@ -203,6 +201,28 @@ const uint16_t bit_reduction_masks[] = {
 const uint16_t decimation_factors[] = { 24, 12, 6, 4, 3, 2, 1 };
 
 
+// VCA gain from the envelope: depth (0 = VCA off, 15 = fully closed between
+// notes) and asymmetry (0..15). Asymmetry lifts the floor a little (at most
+// 1/8, so a closed VCA leaks about -18 dB) and bends the envelope with
+// y + a * y * (1 - y): steeper at the bottom than at the top, so the sound
+// opens early and lingers.
+int32_t VcaGain(uint32_t envelope) {
+  int32_t depth = settings.GetValue(SETTING_AD_VCA);
+  if (depth == 0) {
+    return 65535;
+  }
+  int32_t asym = settings.env_asym();
+  int32_t y = envelope;
+  y += (((y * (65535 - y)) >> 16) * asym) / 15;
+  int32_t floor = asym << 9;  // 15 << 9 = 7680, about 1/8 of full scale
+  y = floor + (((y >> 1) * (65535 - floor)) >> 15);  // no int32 overflow
+  if (y > 65535) {
+    y = 65535;
+  }
+  // depth 15: gain = y. Lower depths keep part of the sound always open.
+  return 65535 - (((65535 - y) * depth) / 15);
+}
+
 void RenderBlock() {
   static int16_t previous_pitch = 0;
   static int16_t previous_shape = 0;
@@ -214,9 +234,14 @@ void RenderBlock() {
 #ifdef PROFILE_LOAD
   uint32_t profile_start = PROFILE_DWT_CYCCNT;
 #endif  // PROFILE_LOAD
-  envelope.Update(
-      settings.GetValue(SETTING_AD_ATTACK) * 8,
-      settings.GetValue(SETTING_AD_DECAY) * 8);
+  // FINE knob: morphs attack, decay and their curves (envelope_morph.h).
+  // It no longer touches the pitch.
+  int32_t fine = internal_adc.value() + 32768;
+  CONSTRAIN(fine, 0, 65535);
+  EnvelopeMorph morph;
+  ComputeEnvelopeMorph(fine, &morph);
+  envelope.UpdateMorph(
+      morph.attack, morph.decay, morph.attack_curve, morph.decay_curve);
   uint32_t ad_value = envelope.Render();
   
   if (ui.paques()) {
@@ -254,14 +279,15 @@ void RenderBlock() {
   }
   osc.set_parameters(parameters[0], parameters[1]);
   
-  // Apply hysteresis to ADC reading to prevent a single bit error to move
-  // the quantized pitch up and down the quantization boundary.
+  // Pitch is always snapped: V/OCT (+ the COARSE knob, summed in hardware)
+  // goes through the quantizer, which is never off (scale "OFF" snaps to
+  // semitones, see main()). Its hysteresis keeps a noisy reading from
+  // flipping between two notes. Nothing after this may pull the pitch off
+  // the note: the FM jack is the preset CV input, FINE is the envelope and
+  // VCO drift is gone.
   int32_t pitch = quantizer.Process(
       settings.adc_to_pitch(adc.channel(2)),
       (60 + settings.quantizer_root()) << 7);
-  if (!settings.meta_modulation()) {
-    pitch += settings.adc_to_fm(adc.channel(3));
-  }
   // Check if the pitch has changed to cause an auto-retrigger
   int32_t pitch_delta = pitch - previous_pitch;
   if (settings.data().auto_trig &&
@@ -270,8 +296,8 @@ void RenderBlock() {
   }
   previous_pitch = pitch;
   
-  pitch += jitter_source.Render(settings.vco_drift());
-  pitch += internal_adc.value() >> 8;
+  // AD->FM is a deliberate pitch envelope (off by default); it returns to
+  // the exact note when the envelope has finished.
   pitch += ad_value * settings.GetValue(SETTING_AD_FM) >> 7;
   
   if (pitch > 16383) {
@@ -308,7 +334,7 @@ void RenderBlock() {
   int16_t held_sample = 0;
   size_t decimation_factor = decimation_factors[settings.data().sample_rate];
   uint16_t bit_mask = bit_reduction_masks[settings.data().resolution];
-  int32_t gain = settings.GetValue(SETTING_AD_VCA) ? ad_value : 65535;
+  int32_t gain = VcaGain(ad_value);
   uint16_t signature = settings.signature() * settings.signature() * 4095;
   for (size_t i = 0; i < kBlockSize; ++i) {
     if ((i % decimation_factor) == 0) {
@@ -344,7 +370,8 @@ int main(void) {
   while (1) {
     if (current_scale != settings.GetValue(SETTING_QUANTIZER_SCALE)) {
       current_scale = settings.GetValue(SETTING_QUANTIZER_SCALE);
-      quantizer.Configure(scales[current_scale]);
+      // Scale 0 ("OFF") still snaps to semitones: pitch is always in tune.
+      quantizer.Configure(scales[current_scale == 0 ? 1 : current_scale]);
     }
     while (render_block != playback_block) {
       RenderBlock();

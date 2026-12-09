@@ -298,8 +298,8 @@ void Ui::OnIncrement(const Event& e) {
         setting_index_ += e.data;
         if (setting_index_ < 0) {
           setting_index_ = 0;
-        } else if (setting_index_ >= SETTING_LAST) {
-          setting_index_ = SETTING_LAST - 1;
+        } else if (setting_index_ >= Settings::num_menu_entries()) {
+          setting_index_ = Settings::num_menu_entries() - 1;
         }
         setting_ = settings.setting_at_index(setting_index_);
         marquee_step_ = 0;

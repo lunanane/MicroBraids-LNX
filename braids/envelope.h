@@ -52,6 +52,9 @@ class Envelope {
     target_[ENV_SEGMENT_DECAY] = 0;
     target_[ENV_SEGMENT_DEAD] = 0;
     increment_[ENV_SEGMENT_DEAD] = 0;
+    curve_[ENV_SEGMENT_ATTACK] = 64;
+    curve_[ENV_SEGMENT_DECAY] = 64;
+    curve_[ENV_SEGMENT_DEAD] = 0;
   }
 
   inline EnvelopeSegment segment() const {
@@ -61,6 +64,21 @@ class Envelope {
   inline void Update(int32_t a, int32_t d) {
     increment_[ENV_SEGMENT_ATTACK] = lut_env_portamento_increments[a];
     increment_[ENV_SEGMENT_DECAY] = lut_env_portamento_increments[d];
+    curve_[ENV_SEGMENT_ATTACK] = 64;
+    curve_[ENV_SEGMENT_DECAY] = 64;
+  }
+
+  // Times as 8.8 fixed-point indices into the 128-step rate table (so the
+  // FINE knob sweeps smoothly between table steps), and a curve per segment:
+  //   +64: exponential, fast start (RC charge / discharge, the Braids default)
+  //     0: linear
+  //   -64: inverted exponential, slow start then a fast finish
+  inline void UpdateMorph(
+      int32_t a_8_8, int32_t d_8_8, int8_t a_curve, int8_t d_curve) {
+    increment_[ENV_SEGMENT_ATTACK] = Increment(a_8_8);
+    increment_[ENV_SEGMENT_DECAY] = Increment(d_8_8);
+    curve_[ENV_SEGMENT_ATTACK] = a_curve;
+    curve_[ENV_SEGMENT_DECAY] = d_curve;
   }
   
   inline void Trigger(EnvelopeSegment segment) {
@@ -81,7 +99,7 @@ class Envelope {
       Trigger(static_cast<EnvelopeSegment>(segment_ + 1));
     }
     if (increment_[segment_]) {
-      value_ = Mix(a_, b_, Interpolate824(lut_env_expo, phase_));
+      value_ = Mix(a_, b_, Shape(phase_, curve_[segment_]));
     }
     return value_;
   }
@@ -89,6 +107,40 @@ class Envelope {
   inline uint16_t value() const { return value_; }
 
  private:
+  static inline uint32_t Increment(int32_t index_8_8) {
+    if (index_8_8 < 0) {
+      index_8_8 = 0;
+    } else if (index_8_8 > (127 << 8)) {
+      index_8_8 = 127 << 8;
+    }
+    uint32_t i = index_8_8 >> 8;
+    uint32_t frac = index_8_8 & 0xff;
+    if (i == 127) {
+      return lut_env_portamento_increments[127];
+    }
+    uint32_t a = lut_env_portamento_increments[i];
+    uint32_t b = lut_env_portamento_increments[i + 1];
+    // The table falls with the index (longer times): a >= b.
+    return a - ((a - b) >> 8) * frac;
+  }
+
+  // Segment progress 0..65535 for a phase, bent by the curve.
+  static inline uint16_t Shape(uint32_t phase, int8_t curve) {
+    int32_t linear = phase >> 16;
+    int32_t bent;
+    int32_t amount;
+    if (curve >= 0) {
+      bent = Interpolate824(lut_env_expo, phase);
+      amount = curve;
+    } else {
+      bent = 65535 - Interpolate824(lut_env_expo, ~phase);
+      amount = -curve;
+    }
+    return linear + ((bent - linear) * amount >> 6);
+  }
+
+  int8_t curve_[ENV_NUM_SEGMENTS];
+
   // Phase increments for each segment.
   uint32_t increment_[ENV_NUM_SEGMENTS];
   

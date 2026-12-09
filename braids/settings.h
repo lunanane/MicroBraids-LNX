@@ -138,7 +138,7 @@ enum Setting {
   SETTING_PITCH_OCTAVE,
   SETTING_QUANTIZER_SCALE,
   SETTING_VCO_FLATTEN,
-  SETTING_VCO_DRIFT,
+  SETTING_ENV_ASYM,
   SETTING_SIGNATURE,
   SETTING_BRIGHTNESS,
   SETTING_AD_ATTACK,
@@ -169,7 +169,7 @@ struct SettingsData {
   uint8_t pitch_octave;
   uint8_t quantizer_scale;
   uint8_t vco_flatten;
-  uint8_t vco_drift;
+  uint8_t env_asym;  // was vco_drift: same byte, so saved calibration survives
   uint8_t signature;
   uint8_t brightness;
   uint8_t ad_attack;
@@ -242,8 +242,8 @@ class Settings {
     return data_.vco_flatten;
   }
 
-  inline uint8_t vco_drift() const {
-    return data_.vco_drift;
+  inline uint8_t env_asym() const {
+    return data_.env_asym;
   }
 
   inline uint8_t signature() const {
@@ -351,6 +351,8 @@ class Settings {
     return metadata_[setting];
   }
 
+  static int16_t num_menu_entries() { return num_menu_entries_; }
+
   static const Setting& setting_at_index(int16_t index) {
     return settings_order_[index];
   }
@@ -364,7 +366,8 @@ class Settings {
   bool paques_;
   
   static const SettingMetadata metadata_[SETTING_LAST];
-  static const Setting settings_order_[SETTING_LAST];
+  static const Setting settings_order_[];
+  static const int16_t num_menu_entries_;
 
   DISALLOW_COPY_AND_ASSIGN(Settings);
 };

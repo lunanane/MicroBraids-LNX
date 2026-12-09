@@ -213,7 +213,7 @@ const char* const rates_values[] = {
     "96K " };
     
 const char* const quantization_values[] = {
-    "OFF ",
+    "SEMI",  // index 0: "off" now also snaps to semitones
     "SEMI",
     "IONI",
     "DORI",
@@ -319,14 +319,14 @@ const SettingMetadata Settings::metadata_[] = {
   { 0, 4, "OCTV", octave_values },
   { 0, 48, "QNTZ", quantization_values },
   { 0, 1, "FLAT", boolean_values },
-  { 0, 4, "DRFT", intensity_values },
+  { 0, 15, "ASYM", zero_to_fifteen_values },
   { 0, 4, "SIGN", intensity_values },
   { 0, 2, "BRIG", brightness_values },
   { 0, 15, "\x8F""ATT", zero_to_fifteen_values },
   { 0, 15, "\x8F""DEC", zero_to_fifteen_values },
   { 0, 15, "\x8F""FM ", zero_to_fifteen_values },
   { 0, 15, "\x8F""COL", zero_to_fifteen_values },
-  { 0, 1, "\x8F""VCA", boolean_values },
+  { 0, 15, "\x8F""VCA", zero_to_fifteen_values },
   { 0, 11, "ROOT", note_values },
   { 0, 0, "CAL.", NULL },
   { 0, 0, "    ", NULL },  // Placeholder for CV tester
@@ -342,18 +342,17 @@ const Setting Settings::settings_order_[] = {
   SETTING_SAMPLE_RATE,
   SETTING_TRIG_SOURCE,
   SETTING_TRIG_DELAY,
-  SETTING_AD_ATTACK,
-  SETTING_AD_DECAY,
+  // Attack and decay are set by the FINE knob (envelope morph).
   SETTING_AD_FM,
   SETTING_AD_TIMBRE,
   SETTING_AD_COLOR,
   SETTING_AD_VCA,
+  SETTING_ENV_ASYM,
   SETTING_PITCH_RANGE,
   SETTING_PITCH_OCTAVE,
   SETTING_QUANTIZER_SCALE,
   SETTING_QUANTIZER_ROOT,
   SETTING_VCO_FLATTEN,
-  SETTING_VCO_DRIFT,
   SETTING_SIGNATURE,
   SETTING_BRIGHTNESS,
   SETTING_CALIBRATION,
@@ -361,6 +360,10 @@ const Setting Settings::settings_order_[] = {
   SETTING_MARQUEE,
   SETTING_VERSION,
 };
+
+/* static */
+const int16_t Settings::num_menu_entries_ =
+    sizeof(settings_order_) / sizeof(Setting);
 
 /* extern */
 Settings settings;
