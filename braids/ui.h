@@ -93,6 +93,11 @@ class Ui {
   }
   
   // Overrides oscillator shape display when in meta mode.
+#ifdef PROFILE_LOAD
+  // Peak render load of the current shape, in percent of the block budget.
+  inline void set_load(uint8_t load) { load_ = load; }
+#endif  // PROFILE_LOAD
+
   inline void set_meta_shape(MacroOscillatorShape shape) {
     meta_shape_ = shape;
   }
@@ -129,6 +134,9 @@ class Ui {
   bool blink_;
   
   MacroOscillatorShape meta_shape_;
+#ifdef PROFILE_LOAD
+  uint8_t load_;
+#endif  // PROFILE_LOAD
 
   DISALLOW_COPY_AND_ASSIGN(Ui);
 };

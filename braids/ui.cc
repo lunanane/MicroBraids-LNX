@@ -99,6 +99,25 @@ void Ui::RefreshDisplay() {
             settings.meta_modulation()) {
           value = meta_shape_;
         }
+#ifdef PROFILE_LOAD
+        // Profiling build: once the shape has been left alone for a moment,
+        // show its peak render load instead of its name ("L 73", "L100").
+        if (setting_ == SETTING_OSCILLATOR_SHAPE &&
+            queue_.idle_time() > 1500) {
+          char text[] = "L   ";
+          uint8_t load = load_;
+          if (load >= 100) {
+            text[1] = '0' + load / 100;
+            load %= 100;
+            text[2] = '0' + load / 10;
+          } else if (load >= 10) {
+            text[2] = '0' + load / 10;
+          }
+          text[3] = '0' + load % 10;
+          display_.Print(text);
+          break;
+        }
+#endif  // PROFILE_LOAD
         display_.Print(settings.metadata(setting_).strings[value]);
       }
       break;
@@ -325,7 +344,11 @@ void Ui::DoEvents() {
   if (queue_.idle_time() >= 50 &&
       setting_ == SETTING_OSCILLATOR_SHAPE &&
       mode_ == MODE_EDIT &&
+#ifdef PROFILE_LOAD
+      true) {
+#else
       settings.meta_modulation()) {
+#endif  // PROFILE_LOAD
     refresh_display_ = true;
   }
   if (refresh_display_) {

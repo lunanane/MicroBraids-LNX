@@ -57,6 +57,8 @@ class MacroOscillator {
     previous_parameter_[1] = 0;
   }
   
+  inline MacroOscillatorShape shape() const { return shape_; }
+
   inline void set_shape(MacroOscillatorShape shape) {
     if (shape != shape_) {
       Strike();

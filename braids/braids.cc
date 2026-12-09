@@ -137,6 +137,28 @@ void TIM1_UP_IRQHandler(void) {
 
 }
 
+#ifdef PROFILE_LOAD
+// Cycle budget of one block: the TIM1 interrupt plays one sample every
+// F_CPU / 96000 cycles, so a block of kBlockSize samples must be rendered in
+// at most F_CPU / 96000 * kBlockSize cycles (18000 at 72 MHz). Interrupts
+// that fire during the render are counted too, which is what we want: they
+// eat into the same budget.
+const uint32_t kBlockBudget = F_CPU / 96000 * kBlockSize;
+uint32_t profile_peak;
+MacroOscillatorShape profile_shape;
+
+// The CMSIS version in stmlib predates the DWT struct: raw registers.
+#define PROFILE_DEMCR (*(volatile uint32_t*)0xE000EDFC)
+#define PROFILE_DWT_CTRL (*(volatile uint32_t*)0xE0001000)
+#define PROFILE_DWT_CYCCNT (*(volatile uint32_t*)0xE0001004)
+
+void ProfileInit() {
+  PROFILE_DEMCR |= 1 << 24;  // TRCENA
+  PROFILE_DWT_CYCCNT = 0;
+  PROFILE_DWT_CTRL |= 1;  // CYCCNTENA
+}
+#endif  // PROFILE_LOAD
+
 void Init() {
   sys.Init(F_CPU / 96000 - 1, true);
   settings.Init();
@@ -163,6 +185,9 @@ void Init() {
   envelope.Init();
   ws.Init(GetUniqueId(1));
   jitter_source.Init();
+#ifdef PROFILE_LOAD
+  ProfileInit();
+#endif  // PROFILE_LOAD
   sys.StartTimers();
 }
 
@@ -177,6 +202,7 @@ const uint16_t bit_reduction_masks[] = {
 
 const uint16_t decimation_factors[] = { 24, 12, 6, 4, 3, 2, 1 };
 
+
 void RenderBlock() {
   static int16_t previous_pitch = 0;
   static int16_t previous_shape = 0;
@@ -185,6 +211,9 @@ void RenderBlock() {
 #ifdef PROFILE_RENDER
   debug_pin.High();
 #endif
+#ifdef PROFILE_LOAD
+  uint32_t profile_start = PROFILE_DWT_CYCCNT;
+#endif  // PROFILE_LOAD
   envelope.Update(
       settings.GetValue(SETTING_AD_ATTACK) * 8,
       settings.GetValue(SETTING_AD_DECAY) * 8);
@@ -291,6 +320,20 @@ void RenderBlock() {
     render_buffer[i] = Mix(sample, warped, signature);
   }
   render_block = (render_block + 1) % kNumBlocks;
+#ifdef PROFILE_LOAD
+  // Peak hold per shape: restarts whenever another shape is selected.
+  uint32_t elapsed = PROFILE_DWT_CYCCNT - profile_start;
+  MacroOscillatorShape shape = osc.shape();
+  if (shape != profile_shape) {
+    profile_shape = shape;
+    profile_peak = 0;
+  }
+  if (elapsed > profile_peak) {
+    profile_peak = elapsed;
+    uint32_t load = profile_peak * 100 / kBlockBudget;
+    ui.set_load(load > 199 ? 199 : load);
+  }
+#endif  // PROFILE_LOAD
 #ifdef PROFILE_RENDER
   debug_pin.Low();
 #endif
