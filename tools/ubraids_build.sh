@@ -2,11 +2,20 @@
 # Build the uBraids firmware and its audio update file.
 # Usage: tools/ubraids_build.sh <name> [extra -D flags...]
 #   tools/ubraids_build.sh profile-load -DPROFILE_LOAD
-# Output: ../microBraids-builds/ubraids-<name>.{bin,wav}
+# Output: ../microBraids-builds/ubraids-<name>.{bin,wav}, copied to the
+# OneDrive library and to firmware/<version>/ in this repo (version = name
+# without "-profile"), then committed and pushed to GitHub (remote lnx).
+# The firmware source must be committed first, so every pushed .wav names the
+# exact commit it was built from. NO_PUSH=1 skips the commit and push.
 # Needs: arm-none-eabi-gcc 10.3 (TOOLCHAIN_PATH), Python 2.7 with numpy (py -2.7).
 set -e
 cd "$(dirname "$0")/.."
 NAME=${1:?name}; shift
+if [ -z "$NO_PUSH" ] && [ -n "$(git status --porcelain -- . ':!firmware')" ]; then
+  echo "Uncommitted source changes: commit them first (or NO_PUSH=1)." >&2
+  git status --short -- . ':!firmware' >&2
+  exit 1
+fi
 TP=${TOOLCHAIN_PATH:-/c/Users/leavi/AppData/Local/Programs/gcc-arm-none-eabi/gcc-arm-none-eabi-10.3-2021.10/}
 OUT=../microBraids-builds
 mkdir -p "$OUT"
@@ -22,4 +31,20 @@ ls -la "$OUT/ubraids-$NAME".*
 ONEDRIVE=${UBRAIDS_ONEDRIVE:-/d/OneDrive/CodeLibraries/eurorack/uBraids}
 if [ -d "$ONEDRIVE" ]; then
   cp "$OUT/ubraids-$NAME.wav" "$ONEDRIVE/" && echo "copied to $ONEDRIVE"
+fi
+
+# Commit the update files into firmware/<version>/ and push.
+if [ -z "$NO_PUSH" ]; then
+  VERSION=${NAME%-profile}
+  mkdir -p "firmware/$VERSION"
+  cp "$OUT/ubraids-$NAME.wav" "$OUT/ubraids-$NAME.bin" "firmware/$VERSION/"
+  SOURCE=$(git rev-parse --short HEAD)
+  git add "firmware/$VERSION/ubraids-$NAME.wav" "firmware/$VERSION/ubraids-$NAME.bin"
+  if git diff --cached --quiet; then
+    echo "firmware/$VERSION/ubraids-$NAME: unchanged, nothing to push"
+  else
+    git commit -q -m "firmware/$VERSION: ubraids-$NAME built from $SOURCE"
+    git push -q lnx HEAD:main
+    echo "pushed firmware/$VERSION/ubraids-$NAME.{wav,bin} (source $SOURCE)"
+  fi
 fi
