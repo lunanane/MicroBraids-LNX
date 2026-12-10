@@ -152,7 +152,7 @@ class AnalogOscillator {
   AnalogOscillatorShape shape_;
   AnalogOscillatorShape previous_shape_;
   
-  static RenderFn fn_table_[];
+  static const RenderFn fn_table_[];  // const: in flash, not RAM
   
   DISALLOW_COPY_AND_ASSIGN(AnalogOscillator);
 };

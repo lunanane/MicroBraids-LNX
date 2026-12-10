@@ -1,6 +1,6 @@
 // Host check of the envelope morph, curves and the semitone quantizer.
 // Build: g++ -O1 -I. test_host/morph_test.cc braids/resources.cc braids/quantizer.cc
-// Run: morph_test [envelopes.csv]
+// Run: morph_test [envelopes.csv [asym.csv]]
 #include <cstdio>
 #include <cstdlib>
 #include "braids/envelope.h"
@@ -112,6 +112,62 @@ int main(int argc, char** argv) {
     CHECK(w >= v && w - v < 20000, "retrigger jumps from %d to %d", v, w);
   }
   if (f) fclose(f);
+  // ASYM's filter envelope lag: passes through at 0, a step arrives
+  // `delay` blocks late (plus the smoother's rise), a ramp is reproduced
+  // late (delay + the smoother's lag of delay / 5 blocks), and the curve
+  // leaves both ends alone.
+  {
+    for (int delay = 0; delay <= kEnvelopeDelayMax; delay += 7) {
+      EnvelopeDelay d;
+      int arrived = -1;
+      for (int n = 0; n < 400; ++n) {
+        uint16_t in = n >= 200 ? 65535 : 0;
+        uint16_t out = d.Process(in, delay);
+        if (arrived < 0 && out > 32767) arrived = n;
+      }
+      // Half way up: the delay, then about 0.7 time constants of the
+      // smoother (1 + delay / 5 blocks).
+      int expected = 200 + delay + (delay ? (1 + delay / 5) * 7 / 10 : 0);
+      CHECK(arrived >= expected - 3 && arrived <= expected + 3,
+            "delay %d: step arrives at %d, expected %d", delay, arrived, expected);
+    }
+    EnvelopeDelay d;
+    int worst = 0;
+    for (int n = 0; n < 2000; ++n) {
+      uint16_t out = d.Process(n * 30, 60);
+      if (n > 200) {
+        int want = (n - 60 - 12) * 30;  // delay 60, smoother lag 13 - 1
+        if (abs(out - want) > worst) worst = abs(out - want);
+      }
+    }
+    CHECK(worst <= 40, "delayed ramp off by %d", worst);
+    CHECK(FilterCurve(0, 15) == 0 && FilterCurve(65535, 15) == 65535, "curve ends");
+    CHECK(FilterCurve(32768, 15) < 32768 * 9 / 10, "curve bends: %d", FilterCurve(32768, 15));
+    // For the envelope page's check: the filter envelope of two states at
+    // three ASYM settings, from a fresh delay line.
+    FILE* g = argc > 2 ? fopen(argv[2], "w") : NULL;
+    if (g) {
+      fprintf(g, "state,asym,n,env,filter\n");
+      const int states[2] = { 0, 4 };
+      for (int s = 0; s < 2; ++s) {
+        for (int asym = 0; asym <= 15; asym += 7) {
+          ComputeEnvelopeMorph(states[s] * 65535 / last, &m);
+          Envelope e; e.Init();
+          e.UpdateMorph(m.attack, m.decay, m.attack_curve, m.decay_curve,
+                        m.attack_s, m.punch, 0);
+          EnvelopeDelay dl;
+          for (int n = 0; n < 40; ++n) dl.Process(0, asym * kEnvelopeDelayMax / 15);
+          e.Trigger();
+          for (int n = 0; n < 1200; ++n) {
+            int v = e.Render();
+            int fe = FilterCurve(dl.Process(v, asym * kEnvelopeDelayMax / 15), asym);
+            fprintf(g, "%d,%d,%d,%d,%d\n", states[s], asym, n, v, fe);
+          }
+        }
+      }
+      fclose(g);
+    }
+  }
   // 4. Quantizer: semitone snap, exact notes, hysteresis.
   Quantizer q; q.Init(); q.Configure(scales[1]);
   int root = 60 << 7;

@@ -2524,7 +2524,7 @@ void DigitalOscillator::RenderYourAlgo(
 */
 
 /* static */
-DigitalOscillator::RenderFn DigitalOscillator::fn_table_[] = {
+const DigitalOscillator::RenderFn DigitalOscillator::fn_table_[] = {
   &DigitalOscillator::RenderTripleRingMod,
   &DigitalOscillator::RenderSawSwarm,
   &DigitalOscillator::RenderComb,

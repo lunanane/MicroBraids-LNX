@@ -4,10 +4,10 @@
 //
 //   test_host/morph_test test_host/envelopes.csv
 //   test_host/filter_test            (writes test_host/filter_response.csv)
-//   node tools/plot_overview.js firmware/step6/overview.html
+//   node tools/plot_overview.js firmware/step7/overview.html
 const fs = require('fs');
 
-const out = process.argv[2] || 'firmware/step6/overview.html';
+const out = process.argv[2] || 'firmware/step7/overview.html';
 
 function readCsv(path) {
   const lines = fs.readFileSync(path, 'utf8').trim().split(/\r?\n/);
@@ -231,9 +231,9 @@ td.n { text-align: right; font-variant-numeric: tabular-nums; }
 
 const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MicroBraids-LNX step 6</title><style>${css}</style></head>
+<title>MicroBraids-LNX step 7</title><style>${css}</style></head>
 <body><main>
-<h1>MicroBraids-LNX step 6</h1>
+<h1>MicroBraids-LNX step 7</h1>
 <p>Envelope states on the FINE knob, the filter, and how far the COLOR path reaches.</p>
 
 <h2>FINE: nine envelope states</h2>

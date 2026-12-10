@@ -1,14 +1,15 @@
 // Interactive envelope explorer: FINE, JITR, ASYM, VCA depth and FLT, with
 // times in ms. The envelope runs the firmware's own integer maths (a port of
-// braids/envelope.h, envelope_morph.h and the ASYM curves in braids.cc), with
+// braids/envelope.h, including ASYM's EnvelopeDelay and FilterCurve, and of
+// envelope_morph.h and the VCA gain in braids.cc), with
 // the tables and states read from the source, and is checked sample for
 // sample against test_host/morph_test's output before the page is written.
 //
-//   test_host/morph_test test_host/envelopes.csv
-//   node tools/plot_envelope.js firmware/step6/envelope.html
+//   test_host/morph_test test_host/envelopes.csv test_host/asym.csv
+//   node tools/plot_envelope.js firmware/step7/envelope.html
 const fs = require('fs');
 
-const out = process.argv[2] || 'firmware/step6/envelope.html';
+const out = process.argv[2] || 'firmware/step7/envelope.html';
 
 // --- Tables and states from the source ------------------------------------
 function cArray(src, name) {
@@ -135,22 +136,44 @@ class Envelope {
     return this.value;
   }
 }
-function vcaGain(y, depth, asym) {
+function vcaGain(y, depth) {
   if (!depth) return 65535;
-  y += Math.trunc(sh(y * (65535 - y), 16) * asym / 30);
-  const floor = asym << 8;
-  y = floor + sh(sh(y, 1) * (65535 - floor), 15);
-  if (y > 65535) y = 65535;
   return 65535 - Math.trunc((65535 - y) * depth / 15);
 }
-function filterEnv(y, asym) {
+const ENV_DELAY_MAX = 100;  // blocks: 25 ms
+class EnvelopeDelay {
+  constructor() { this.line = new Array(32).fill(0); this.clock = 0; this.smooth = 0; }
+  process(value, delay) {
+    const now = this.clock++;
+    if ((now & 3) === 0) this.line[(now >> 2) & 31] = value;
+    if (delay <= 0) { this.smooth = value; return value; }
+    if (now < delay) { this.smooth = 0; return 0; }
+    const t = now - delay, k = t >> 2;
+    const a = this.line[k & 31];
+    let b, span = 4;
+    if (((k + 1) << 2) <= now) b = this.line[(k + 1) & 31];
+    else { b = value; span = now - (k << 2); }
+    const delayed = a + Math.trunc((b - a) * (t & 3) / span);
+    this.smooth += Math.trunc((delayed - this.smooth) / (1 + Math.trunc(delay / 5)));
+    return this.smooth;
+  }
+}
+function filterCurve(y, asym) {
   return y - Math.trunc(sh(y * (65535 - y), 16) * asym / 30);
+}
+// The filter envelope for a run of envelope values, from a settled delay
+// line (40 blocks of silence first, as in morph_test).
+function filterTrack(values, asym) {
+  const d = new EnvelopeDelay();
+  const delay = Math.trunc(asym * ENV_DELAY_MAX / 15);
+  for (let n = 0; n < 40; ++n) d.process(0, delay);
+  return values.map(v => filterCurve(d.process(v, delay), asym));
 }
 `;
 
 // --- Check against the C++ envelope ---------------------------------------
 const engine = new Function('LUT_EXPO', 'LUT_INC', 'KNOTS',
-    ENGINE + '; return { morph, Envelope, vcaGain, filterEnv };')(LUT_EXPO, LUT_INC, KNOTS);
+    ENGINE + '; return { morph, Envelope, vcaGain, filterTrack };')(LUT_EXPO, LUT_INC, KNOTS);
 {
   const rows = fs.readFileSync('test_host/envelopes.csv', 'utf8').trim().split(/\r?\n/).slice(1)
       .map(l => l.split(',').map(Number));
@@ -178,6 +201,16 @@ const engine = new Function('LUT_EXPO', 'LUT_INC', 'KNOTS',
         if (n % 8 === 0 && w < want.length) { ++checked; if (v !== want[w][4]) ++bad; ++w; }
         if (e.segment === 2) break;
       }
+    }
+  }
+  // ASYM: the delayed, curved filter envelope (test_host/asym.csv).
+  const arows = fs.readFileSync('test_host/asym.csv', 'utf8').trim().split(/\r?\n/).slice(1)
+      .map(l => l.split(',').map(Number));
+  for (const state of [0, 4]) {
+    for (const asym of [0, 7, 14]) {
+      const want = arows.filter(r => r[0] === state && r[1] === asym);
+      const flt = engine.filterTrack(want.map(r => r[3]), asym);
+      want.forEach((r, i) => { ++checked; if (flt[i] !== r[4]) ++bad; });
     }
   }
   if (!checked || bad) {
@@ -231,13 +264,13 @@ svg { width: 100%; height: auto; display: block; touch-action: none; }
 </style></head>
 <body><main>
 <h1>Envelope explorer</h1>
-<p>MicroBraids-LNX step 6. The curves run the firmware's own envelope code (checked sample for sample against the module's),
+<p>MicroBraids-LNX step 7. The curves run the firmware's own envelope code (checked sample for sample against the module's),
 so what you see is what the VCA and the filter get. Hover or touch the chart for values.</p>
 
 <div class="controls">
-  <label>FINE <span class="v" id="fineV"></span><input id="fine" type="range" min="0" max="1000" value="400"></label>
+  <label>FINE <span class="v" id="fineV"></span><input id="fine" type="range" min="0" max="1000" value="150"></label>
   <label>JITR <span class="v" id="jitV"></span><input id="jit" type="range" min="0" max="15" value="6"></label>
-  <label>ASYM <span class="v" id="asymV"></span><input id="asym" type="range" min="0" max="15" value="0"></label>
+  <label>ASYM <span class="v" id="asymV"></span><input id="asym" type="range" min="0" max="15" value="10"></label>
   <label>VCA depth <span class="v" id="vcaV"></span><input id="vca" type="range" min="0" max="15" value="15"></label>
   <label>Notes <select id="rate">
     <option value="0">single strikes (6, overlaid)</option>
@@ -252,8 +285,8 @@ so what you see is what the VCA and the filter get. Hover or touch the chart for
   <div class="legend">
     <span><i class="sw" style="border-color:var(--env)"></i>envelope (no jitter)</span>
     <span><i class="sw" style="border-color:var(--jit)"></i>strikes with jitter</span>
-    <span><i class="sw" style="border-color:var(--vca);border-top-style:dashed"></i>VCA gain (depth, ASYM)</span>
-    <span><i class="sw" style="border-color:var(--flt);border-top-style:dotted"></i>filter envelope (ASYM)</span>
+    <span><i class="sw" style="border-color:var(--vca);border-top-style:dashed"></i>VCA gain (depth)</span>
+    <span><i class="sw" style="border-color:var(--flt);border-top-style:dotted"></i>filter envelope (ASYM: late and curved)</span>
   </div>
   <div class="stats" id="stats"></div>
 </div>
@@ -265,9 +298,9 @@ so what you see is what the VCA and the filter get. Hover or touch the chart for
     <svg id="train" viewBox="0 0 600 220" role="img" aria-label="VCA gain over a run of notes"></svg>
   </div>
   <div class="card">
-    <h2>ASYM: envelope in, VCA and filter out</h2>
-    <p>Envelope level along the bottom. ASYM bends the VCA up (opens early, lingers) and the filter down (opens late, closes early).</p>
-    <svg id="asymChart" viewBox="0 0 300 300" role="img" aria-label="ASYM transfer curves"></svg>
+    <h2>ASYM: pressure first, then the wind</h2>
+    <p id="asymNote"></p>
+    <svg id="asymChart" viewBox="0 0 300 240" role="img" aria-label="the start of a strike: envelope and filter envelope"></svg>
   </div>
 </div>
 </main>
@@ -369,8 +402,8 @@ function update() {
   for (let i = 0; i < 6; ++i) strikes.push(strike(jit));
   const longest = Math.max(env.length, ...strikes.map(v => v.length));
   const tMax = Math.max(50, longest / 4 * 1.05);
-  const vca = env.map(v => vcaGain(v, s.depth, s.asym));
-  const flt = env.map(v => filterEnv(v, s.asym));
+  const vca = env.map(v => vcaGain(v, s.depth));
+  const flt = filterTrack(env, s.asym);
   const series = s.jitr ? strikes.map(v => ({ values: v, cls: 'l-jit' })) : [];
   series.push({ values: flt, cls: 'l-flt' }, { values: vca, cls: 'l-vca' }, { values: env, cls: 'l-env' });
   let peak = 0; for (let n = 1; n < env.length; ++n) if (env[n] > env[peak]) peak = n;
@@ -391,6 +424,7 @@ function update() {
     ['end', fmtMs(env.length / 4)],
     ['punch', Math.round(s.m.punch / 2.55) + '% of the level'],
     ['jitter here', s.jitr ? Math.round(s.jitter / 655.35) + '% of full' : 'off'],
+    ['filter lag (ASYM)', s.asym ? (Math.trunc(s.asym * ENV_DELAY_MAX / 15) / 4).toFixed(1) + ' ms' : 'none'],
   ];
   $('stats').innerHTML = stats.map(([a, b]) => '<div class="stat">' + a + '<b>' + b + '</b></div>').join('');
 
@@ -402,7 +436,7 @@ function update() {
   let minGain = 65535;
   for (let n = 0; n < 12000; ++n) {
     if (n % period === 0) train.trigger();
-    const v = vcaGain(train.render(), s.depth, s.asym);
+    const v = vcaGain(train.render(), s.depth);
     g.push(v);
     if (n >= period && n % period === period - 1) minGain = Math.min(minGain, v);
   }
@@ -410,25 +444,18 @@ function update() {
       ': the VCA falls to ' + db(minGain) + ' dB before the next note' + (s.depth ? '' : ' (VCA depth 0: always open)') + '.';
   drawChart($('train'), 600, 220, 3000, [{ values: g, cls: 'l-vca' }]);
 
-  // ASYM transfer curves.
-  const A = $('asymChart'); A.textContent = '';
-  const P = 34, S = 300;
-  const ax = v => P + v / 65535 * (S - P - 22), ay = v => S - 24 - v / 65535 * (S - 24 - 10);
-  for (const v of [0, 0.5, 1]) {
-    A.appendChild(el('line', { x1: ax(0), x2: ax(65535), y1: ay(v * 65535), y2: ay(v * 65535), class: v ? 'grid' : 'axis' }));
-    const t = el('text', { x: P - 5, y: ay(v * 65535) + 4, class: 'tick', 'text-anchor': 'end' }); t.textContent = v * 100 + '%'; A.appendChild(t);
-    const u = el('text', { x: ax(v * 65535), y: S - 8, class: 'tick', 'text-anchor': 'middle' }); u.textContent = v * 100 + '%'; A.appendChild(u);
-  }
-  let dr = '', dv = '', df = '';
-  for (let i = 0; i <= 64; ++i) {
-    const y0 = Math.min(65535, i * 1024);
-    dr += (i ? 'L' : 'M') + ax(y0) + ' ' + ay(y0);
-    dv += (i ? 'L' : 'M') + ax(y0) + ' ' + ay(vcaGain(y0, s.depth || 15, s.asym));
-    df += (i ? 'L' : 'M') + ax(y0) + ' ' + ay(filterEnv(y0, s.asym));
-  }
-  A.appendChild(el('path', { d: dr, class: 'l-ref' }));
-  A.appendChild(el('path', { d: df, class: 'l-flt' }));
-  A.appendChild(el('path', { d: dv, class: 'l-vca' }));
+  // ASYM close up: the start of the strike, envelope against filter envelope.
+  const lagMs = Math.trunc(s.asym * ENV_DELAY_MAX / 15) / 4;
+  const zoom = Math.min(env.length / 4, Math.max(120, peak / 4 + 60 + lagMs));
+  const nZoom = Math.round(zoom * 4);
+  drawChart($('asymChart'), 300, 240, zoom, [
+    { values: flt.slice(0, nZoom), cls: 'l-flt' },
+    { values: env.slice(0, nZoom), cls: 'l-env' },
+  ]);
+  $('asymNote').textContent = s.asym
+      ? 'The VCA follows the envelope at once; the filter hears it ' + lagMs.toFixed(1) +
+        ' ms later, rounded in over a few ms, and opens on a gentle expansion curve, so the brightness swells in after the loudness.'
+      : 'ASYM 0: the filter follows the envelope exactly. Turn ASYM up to delay it (up to 25 ms) and curve it.';
 }
 for (const id of ['fine', 'jit', 'asym', 'vca', 'rate']) $(id).addEventListener('input', update);
 update();

@@ -376,7 +376,7 @@ void MacroOscillator::RenderSawComb(
 }
 
 /* static */
-MacroOscillator::RenderFn MacroOscillator::fn_table_[] = {
+const MacroOscillator::RenderFn MacroOscillator::fn_table_[] = {
   &MacroOscillator::RenderCSaw,
   &MacroOscillator::RenderMorph,
   &MacroOscillator::RenderSawSquare,

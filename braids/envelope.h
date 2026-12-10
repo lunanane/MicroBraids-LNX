@@ -296,6 +296,68 @@ class Envelope {
   DISALLOW_COPY_AND_ASSIGN(Envelope);
 };
 
+// ASYM's filter envelope lag: the envelope stored once per millisecond
+// (every 4th block; 32 entries cover 32 ms) and read back up to 25 ms late
+// with linear interpolation, the newest stretch interpolated towards the
+// current value; then a one-pole smoother with a time constant of a fifth
+// of the delay (up to 5 ms), so a fast attack arrives rounded, with some
+// inertia, instead of opening the filter by octaves in one block. 64 bytes
+// of RAM.
+const int32_t kEnvelopeDelayMax = 100;  // blocks at 4 kHz: 25 ms
+
+class EnvelopeDelay {
+ public:
+  EnvelopeDelay() : clock_(0), smooth_(0) {
+    for (int i = 0; i < 32; ++i) {
+      line_[i] = 0;
+    }
+  }
+
+  // Call once per block; delay in blocks, 0..kEnvelopeDelayMax.
+  inline uint16_t Process(uint16_t value, int32_t delay) {
+    uint32_t now = clock_++;
+    if ((now & 3) == 0) {
+      line_[(now >> 2) & 31] = value;
+    }
+    if (delay <= 0) {
+      smooth_ = value;
+      return value;
+    }
+    if (now < static_cast<uint32_t>(delay)) {
+      smooth_ = 0;
+      return 0;  // just started
+    }
+    uint32_t t = now - delay;
+    uint32_t k = t >> 2;
+    int32_t a = line_[k & 31];
+    int32_t b;
+    int32_t span = 4;
+    if (((k + 1) << 2) <= now) {
+      b = line_[(k + 1) & 31];
+    } else {
+      b = value;
+      span = now - (k << 2);  // 1..3, since t < now
+    }
+    int32_t delayed = a + (b - a) * static_cast<int32_t>(t & 3) / span;
+    smooth_ += (delayed - smooth_) / (1 + delay / 5);
+    return smooth_;
+  }
+
+ private:
+  uint16_t line_[32];
+  uint32_t clock_;
+  int32_t smooth_;
+
+  DISALLOW_COPY_AND_ASSIGN(EnvelopeDelay);
+};
+
+// ASYM's curve on the (delayed) filter envelope: a gentle expansion,
+// y - a/2 * y * (1 - y) with a = asym / 15, so brightness swells in after
+// the loudness.
+inline uint16_t FilterCurve(int32_t y, int32_t asym) {
+  return y - (((y * (65535 - y)) >> 16) * asym) / 30;
+}
+
 }  // namespace braids
 
 #endif  // BRAIDS_ENVELOPE_H_

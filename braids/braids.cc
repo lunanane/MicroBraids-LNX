@@ -227,16 +227,19 @@ const uint16_t bit_reduction_masks[] = {
 const uint16_t decimation_factors[] = { 24, 12, 6, 4, 3, 2, 1 };
 
 
-// ASYM pulls the VCA and the filter apart, as on a struck or blown body
-// where brightness fades before loudness: the VCA envelope bends up with
-// y + a/2 * y * (1 - y) (opens early, lingers), the filter envelope bends down
-// with y - a/2 * y * (1 - y) (opens late, closes early). Step3 bent the
-// filter by the full a: at ASYM 15 the filter then opened half as far on
-// average, which made everything darker and duller than step2.
+// ASYM: the filter hears the envelope late. You feel the pressure first,
+// then hear the wind: the VCA follows the envelope at once, the filter
+// envelope runs up to 25 ms behind it (ASYM 15) and is bent into a gentle
+// expansion, y - a/2 * y * (1 - y), so brightness swells in after the
+// loudness and falls away a little before it, like a body whose spectrum
+// answers a change of pressure with some inertia.
+// (envelope.h: EnvelopeDelay, FilterCurve.)
+EnvelopeDelay envelope_delay;
+
 uint32_t FilterEnvelope(uint32_t envelope) {
   int32_t asym = settings.env_asym();
-  int32_t y = envelope;
-  return y - (((y * (65535 - y)) >> 16) * asym) / 30;
+  return FilterCurve(
+      envelope_delay.Process(envelope, asym * kEnvelopeDelayMax / 15), asym);
 }
 
 // Soft clipper on the int16 scale: y = x - 4/27 x^3 (with 1.0 = full
@@ -269,26 +272,15 @@ inline uint16_t ParamWindow(uint16_t value, uint8_t lo, uint8_t hi) {
   return (lo << 7) + ((value * (hi - lo + 1)) >> 8);
 }
 
-// VCA gain from the envelope: depth (0 = VCA off, 15 = fully closed between
-// notes) and asymmetry (0..15). The VCA gets half the bend the filter gets
-// (y + a/2 * y * (1 - y)) and asymmetry lifts its floor a little (at most
-// 1/16, so a closed VCA leaks about -24 dB): with the full bend and a 1/8
-// floor, a high ASYM kept the VCA open and the depth did little.
+// VCA gain from the envelope: depth 0 = VCA off, 15 = follows the envelope
+// fully (closed between notes). ASYM no longer touches the VCA.
 int32_t VcaGain(uint32_t envelope) {
   int32_t depth = settings.GetValue(SETTING_AD_VCA);
   if (depth == 0) {
     return 65535;
   }
-  int32_t asym = settings.env_asym();
-  int32_t y = envelope;
-  y += (((y * (65535 - y)) >> 16) * asym) / 30;
-  int32_t floor = asym << 8;  // 15 << 8 = 3840, about 1/16 of full scale
-  y = floor + (((y >> 1) * (65535 - floor)) >> 15);  // no int32 overflow
-  if (y > 65535) {
-    y = 65535;
-  }
-  // depth 15: gain = y. Lower depths keep part of the sound always open.
-  return 65535 - (((65535 - y) * depth) / 15);
+  // Lower depths keep part of the sound always open.
+  return 65535 - (((65535 - static_cast<int32_t>(envelope)) * depth) / 15);
 }
 
 // With the filter on, the COLOR knob walks a path through the oscillator's

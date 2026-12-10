@@ -18,7 +18,7 @@ Firmware updates are in [firmware/](firmware).
 | COLOR knob + jack | colour | a **timbre/colour path**, chosen with `PATH`, kept inside each model's bass-safe range (filter `OFF`: TIMBRE and COLOR as stock) |
 | FM jack | pitch FM | preset CV input (planned); no longer moves the pitch |
 | Menu `VCA` | envelope → VCA on/off | envelope → VCA **depth 0–15** |
-| Menu `ASYM` | (was `DRFT`, VCO drift) | pulls VCA and filter envelopes apart: VCA opens early and lingers (gently, so `VCA` depth still counts), filter opens late and closes early |
+| Menu `ASYM` | (was `DRFT`, VCO drift) | the filter hears the envelope late: up to 25 ms behind the VCA, rounded in and on a gentle expansion curve ("pressure first, then the wind"); the VCA is not affected |
 | Menu `JITR` | – | per-strike jitter 0–15: level, timing, punch, stick bounce |
 | Menu `PATH` | – | COLOR's path through the oscillator's timbre × colour: `LINE` (timbre leads, colour follows), `MIRR` (colour leads), `SERP` (serpentine: colour rises while timbre sweeps up and down four times), `ANTI` (the other diagonal) |
 | Menu `ATT`, `DEC` | attack, decay | removed (set by FINE) |
@@ -46,7 +46,7 @@ half rate around middle C. Response curves: `tools/plot_filter.py`, checks:
 snap ("punch") at the start, a drum, a 0.7 s pluck, then rings, bowed and
 swelling notes and pads that decay for 1.3–2.7 s, and a reverse swell.
 Explore it (with jitter, ASYM, VCA depth and notes in a row) in
-`firmware/step6/envelope.html`, made by `node tools/plot_envelope.js`. `JITR` makes each strike a little
+`firmware/step7/envelope.html`, made by `node tools/plot_envelope.js`. `JITR` makes each strike a little
 different, like a hand on a drum: softer or harder, a little early or late, and
 sometimes a stick bounce right after the hit.
 
