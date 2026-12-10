@@ -382,16 +382,20 @@ const SettingMetadata Settings::metadata_[] = {
   { 0, 15, "DRIV", zero_to_fifteen_values },
   { 0, 15, "SUB ", zero_to_fifteen_values },
   { 0, ASYM_MODE_LAST - 1, "AMOD", asym_mode_values },
+  { 0, 0, "LOAD", NULL },  // voice presets (preset.h)
+  { 0, 0, "SAVE", NULL },
   { 0, 0, "CAL.", NULL },
   { 0, 0, "ZERO", NULL },  // COARSE fully down = C (long press)
   { 0, 0, "    ", NULL },  // Placeholder for CV tester
   { 0, 0, "    ", NULL },  // Placeholder for marquee
-  { 0, 0, "LNX9", NULL },  // Version string: MicroBraids-LNX step 9
+  { 0, 0, "LN10", NULL },  // Version string: MicroBraids-LNX step 10
 };
 
 /* static */
 const Setting Settings::settings_order_[] = {
   SETTING_OSCILLATOR_SHAPE,
+  SETTING_PRESET_LOAD,
+  SETTING_PRESET_SAVE,
   SETTING_META_MODULATION,
   SETTING_FILTER_TYPE,
   SETTING_FILTER_RESONANCE,

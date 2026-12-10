@@ -16,7 +16,8 @@ Firmware updates are in [firmware/](firmware).
 | FINE | fine tune | **envelope morph**: strike → drum → pluck → ring → bow → swell → pad → breath → reverse |
 | TIMBRE knob + jack | timbre | **filter cutoff**, 20 Hz – 13 kHz (the small knob next to it is the jack's attenuverter, as before) |
 | COLOR knob + jack | colour | a **timbre/colour path**, chosen with `PATH`, kept inside each model's bass-safe range (filter `OFF`: TIMBRE and COLOR as stock) |
-| FM jack | pitch FM | preset CV input (planned); no longer moves the pitch |
+| FM jack | pitch FM | **preset CV**: a saved preset loads when the CV comes back to where it was saved (`META` on: shape select, as stock); no longer moves the pitch |
+| Menu `LOAD`, `SAVE` | – | voice presets, 99 slots, see below |
 | Menu `VCA` | envelope → VCA on/off | envelope → VCA **depth 0–15** |
 | Menu `ASYM` | (was `DRFT`, VCO drift) | amount 0–15 of the `AMOD` mode (0: the envelope reaches VCA and filter unchanged) |
 | Menu `AMOD` | – | how the envelope reaches VCA and filter: `LAG` (filter up to 25 ms late, rounded, on a contrast curve, full level kept: pressure first, then the wind), `SPLT` (VCA opens early and lingers, filter opens late and closes early), `WOBL` (3–9 Hz filter wobble), `SLOW` (0.1–0.8 s filter glide with a slow drift), `FLUT` (20–80 Hz flutter, a growl), `FOLD` (folded filter envelope), `STEP` (staircase, 16 to 2 steps), `INVR` (filter closes on the hit), `BALL` (VCA chops faster and faster, a bouncing ball) |
@@ -55,7 +56,29 @@ sometimes a stick bounce right after the hit.
 line plot (FINE), the cutoff in Hz (TIMBRE), or the note being played (V/OCT +
 COARSE). Turning the encoder brings the model name back at once.
 
-Planned: up to 127 presets recalled by the CV on the FM jack.
+**Presets** hold every menu setting of a voice (not the calibration, the
+marquee or the display brightness; the knobs are where they are). 99 slots,
+kept through firmware updates.
+
+- `SAVE`: click, turn to a slot (`S 12`; `S*12` is in use and will be
+  replaced), click to save, long press to cancel. The CV on the FM jack at that
+  moment is saved with it (`S CV`): when the CV comes back there, the preset
+  loads. At 0 V (nothing patched) it is saved without a CV (`S OK`), to be
+  dialled in with `LOAD` only. A CV belongs to one preset: saving another one
+  at the same CV takes it over. While `SAVE` is open, the CV does not load
+  anything, so you can set it up first.
+- `LOAD`: click, turn through the saved presets, hearing each one (`L 12`;
+  `L=12` is tied to a CV), click to keep it, long press to go back to the
+  sound you had.
+- CV recall: the CV must stay still for 1 ms; it then loads the preset saved
+  nearest to it (within 24 of the input's 4096 steps: about 60 mV if the jack
+  spans ±5 V with the FM knob fully clockwise), and the
+  display shows `P 12` for a moment. Noise or a held CV never reloads it, so
+  you can tweak the loaded sound; it loads again when the CV leaves and comes
+  back. Keep the FM knob where it was when you saved: it scales the CV. A
+  preset loaded by CV is not saved as the power-on sound; one kept with
+  `LOAD` is. With `META` on, the FM jack selects the shape and recall is off.
+  `TDLY` delays the trigger, if a note should start after its preset loads.
 
 ## Installing (audio update)
 

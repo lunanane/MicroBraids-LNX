@@ -32,6 +32,8 @@
 
 #include "stmlib/system/system_clock.h"
 
+#include "braids/preset.h"
+
 namespace braids {
 
 using namespace stmlib;
@@ -49,7 +51,12 @@ void Ui::Init() {
   setting_ = SETTING_OSCILLATOR_SHAPE;
   setting_index_ = 0;
   info_active_ = false;
-  zero_done_ = false;
+  message_ = NULL;
+}
+
+void Ui::ShowMessage(const char* text) {
+  message_ = text;
+  message_time_ = system_clock.milliseconds();
 }
 
 void Ui::ShowInfo(const char* text) {
@@ -170,16 +177,32 @@ void Ui::RefreshDisplay() {
             }
           }
           display_.Print(text);
-        } else if (setting_ == SETTING_COARSE_ZERO && zero_done_ &&
-                   system_clock.milliseconds() - zero_done_time_ < 1000) {
-          display_.Print("C OK");
+        } else if (message_ &&
+                   system_clock.milliseconds() - message_time_ < 1000) {
+          display_.Print(message_);
         } else {
-          zero_done_ = false;
+          message_ = NULL;
           display_.Print(settings.metadata(setting_).name);
         }
       }
       break;
       
+    case MODE_PRESET_LOAD:
+    case MODE_PRESET_SAVE:
+      {
+        // "L 12" ("L=12": tied to a CV), "S 12" ("S*12": in use).
+        char text[kDisplayWidth + 1];
+        if (mode_ == MODE_PRESET_LOAD) {
+          Presets::Format(
+              'L', presets.has_cv(preset_slot_) ? '=' : ' ', preset_slot_, text);
+        } else {
+          Presets::Format(
+              'S', presets.used(preset_slot_) ? '*' : ' ', preset_slot_, text);
+        }
+        display_.Print(text);
+      }
+      break;
+
     case MODE_CALIBRATION_STEP_1:
       display_.Print(">C2 ");
       break;
@@ -227,12 +250,20 @@ void Ui::OnLongClick() {
       } else if (setting_ == SETTING_COARSE_ZERO) {
         settings.ZeroCoarse(cv_[2]);
         settings.Save();
-        zero_done_time_ = system_clock.milliseconds();
-        zero_done_ = true;
+        ShowMessage("C OK");
       } else if (setting_ == SETTING_VERSION) {
         settings.Reset();
         settings.Save();
       }
+      break;
+
+    case MODE_PRESET_LOAD:  // cancel: back to the sound before LOAD
+      presets.Restore();
+      mode_ = MODE_MENU;
+      break;
+
+    case MODE_PRESET_SAVE:  // cancel
+      mode_ = MODE_MENU;
       break;
     
     default:
@@ -274,9 +305,40 @@ void Ui::OnClick() {
         if (setting_ == SETTING_OSCILLATOR_SHAPE) {
           settings.Save();
         }
+      } else if (setting_ == SETTING_PRESET_LOAD) {
+        int16_t slot = presets.last_loaded();
+        if (slot == kNoPreset || !presets.used(slot)) {
+          slot = presets.Next(-1, 1);
+        }
+        if (slot == kNoPreset) {
+          ShowMessage("NONE");
+        } else {
+          presets.Backup();
+          presets.Load(slot);
+          preset_slot_ = slot;
+          mode_ = MODE_PRESET_LOAD;
+        }
+      } else if (setting_ == SETTING_PRESET_SAVE) {
+        // The preset last loaded (to save a tweak over it), else the first
+        // empty slot.
+        preset_slot_ = presets.last_loaded();
+        if (preset_slot_ == kNoPreset) {
+          preset_slot_ = presets.FirstEmpty();
+        }
+        mode_ = MODE_PRESET_SAVE;
       } else if (setting_ == SETTING_VERSION) {
         mode_ = MODE_SPLASH;
       }
+      break;
+
+    case MODE_PRESET_LOAD:  // keep it, also after a power cycle
+      settings.Save();
+      mode_ = MODE_MENU;
+      break;
+
+    case MODE_PRESET_SAVE:
+      ShowMessage(presets.Save(preset_slot_, cv_[3]) ? "S CV" : "S OK");
+      mode_ = MODE_MENU;
       break;
       
     case MODE_CALIBRATION_STEP_1:
@@ -319,6 +381,21 @@ void Ui::OnIncrement(const Event& e) {
       }
       break;
 
+    case MODE_PRESET_LOAD:
+      {
+        int16_t slot = presets.Next(preset_slot_, e.data > 0 ? 1 : -1);
+        if (slot != kNoPreset) {
+          preset_slot_ = slot;
+          presets.Load(slot);
+        }
+      }
+      break;
+
+    case MODE_PRESET_SAVE:
+      preset_slot_ += e.data;
+      CONSTRAIN(preset_slot_, 0, kNumPresets - 1);
+      break;
+
     case MODE_EDIT:
       {
         int16_t value = settings.GetValue(setting_);
@@ -338,6 +415,7 @@ void Ui::OnIncrement(const Event& e) {
         }
         setting_ = settings.setting_at_index(setting_index_);
         marquee_step_ = 0;
+        message_ = NULL;
       }
       break;
       

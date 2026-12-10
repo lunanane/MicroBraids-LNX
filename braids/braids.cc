@@ -43,6 +43,7 @@
 #include "braids/param_window.h"
 #include "braids/filter.h"
 #include "braids/macro_oscillator.h"
+#include "braids/preset.h"
 #include "braids/quantizer.h"
 #include "braids/signature_waveshaper.h"
 #include "braids/ui.h"
@@ -185,6 +186,7 @@ void ProfileInit() {
 void Init() {
   sys.Init(F_CPU / 96000 - 1, true);
   settings.Init();
+  presets.Init();
   ui.Init();
   system_clock.Init();
   adc.Init(false);
@@ -438,6 +440,17 @@ void RenderBlock() {
 #ifdef PROFILE_LOAD
   uint32_t profile_start = PROFILE_DWT_CYCCNT;
 #endif  // PROFILE_LOAD
+  // Preset recall: the FM jack's CV, once it settles near the CV a preset
+  // was saved with, loads that preset. With META on the jack belongs to the
+  // shape; while LOAD or SAVE is open, recall waits (see Ui::preset_mode).
+  if (!settings.meta_modulation() && !ui.preset_mode()) {
+    int16_t slot = presets.Poll(adc.channel(3));
+    if (slot != kNoPreset) {
+      char text[kDisplayWidth + 1];
+      Presets::Format('P', ' ', slot, text);
+      ui.ShowInfo(text);
+    }
+  }
   // FINE knob: morphs attack, decay and their curves (envelope_morph.h).
   // It no longer touches the pitch.
   int32_t fine = internal_adc.value() + 32768;

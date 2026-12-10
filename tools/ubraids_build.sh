@@ -26,6 +26,16 @@ make -f braids/makefile TOOLCHAIN_PATH="$TP" PROJECT_CONFIGURATION="-Wno-error $
   || { tail -20 "$OUT/ubraids-$NAME.build.log"; exit 1; }
 "$TP/bin/arm-none-eabi-objcopy" -O binary build/braids/braids.elf "$OUT/ubraids-$NAME.bin"
 "$TP/bin/arm-none-eabi-size" build/braids/braids.elf
+# The image starts at 0x8004000 and must end below the presets (0x801E400,
+# see braids/preset.h): the linker script allows up to 0x8020000, where the
+# presets and the settings would be overwritten by the update.
+BIN_SIZE=$(wc -c < "$OUT/ubraids-$NAME.bin")
+BIN_MAX=$((0x801E400 - 0x8004000))
+echo "image $BIN_SIZE of $BIN_MAX bytes ($((BIN_MAX - BIN_SIZE)) free)"
+if [ "$BIN_SIZE" -gt "$BIN_MAX" ]; then
+  echo "Image too large: it would overwrite the presets." >&2
+  exit 1
+fi
 node tools/qpsk_encode.js -s 48000 -b 12000 -c 6000 -p 256 \
   -o "$OUT/ubraids-$NAME.wav" "$OUT/ubraids-$NAME.bin"
 ls -la "$OUT/ubraids-$NAME".*

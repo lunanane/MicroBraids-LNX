@@ -169,6 +169,8 @@ enum Setting {
   SETTING_LAST_EDITABLE_SETTING = SETTING_ASYM_MODE,
   
   // Not settings per-se, but used for menu display!
+  SETTING_PRESET_LOAD,  // presets, see preset.h
+  SETTING_PRESET_SAVE,
   SETTING_CALIBRATION,
   SETTING_COARSE_ZERO,
   SETTING_CV_TESTER,

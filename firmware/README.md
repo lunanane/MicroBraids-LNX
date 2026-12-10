@@ -12,6 +12,7 @@ README); the `.bin` is the same firmware for an ST-Link at `0x08004000`.
 | [step5](step5) | see git log | `ubraids-step5.wav`; `ubraids-step5-profile.wav` with the load display; [overview.html](step5/overview.html) |
 | [step6](step6) | see git log | `ubraids-step6.wav`; `ubraids-step6-profile.wav` with the load display; [envelope.html](step6/envelope.html) (interactive), [overview.html](step6/overview.html) |
 | [step7](step7) | see git log | `ubraids-step7.wav`; `ubraids-step7-profile.wav` with the load display; [envelope.html](step7/envelope.html) (interactive) |
+| [step10](step10) | see git log | `ubraids-step10.wav`; `ubraids-step10-profile.wav` with the load display |
 | [step8](step8) | see git log | `ubraids-step8.wav`; `ubraids-step8-profile.wav` with the load display; [envelope.html](step8/envelope.html) (interactive, all `AMOD` modes) |
 | [step9](step9) | see git log | `ubraids-step9.wav`; `ubraids-step9-profile.wav` with the load display; [envelope.html](step9/envelope.html) (interactive) |
 
@@ -117,3 +118,16 @@ middle: it lowers the quiet part a little and lifts the loud part, so the lag
 still feels like pressure first, then the wind. Measured on `STRIKE` and `BOW` at `ASYM` 7
 and 14, the filter keeps 97–100% of its peak and average level. The menu's version entry reads `LNX9`.
 Interactive: [envelope.html](step9/envelope.html). Not yet tested on hardware.
+
+**step10:** voice presets. Menu entries `LOAD` and `SAVE` (after `WAVE`), 99
+slots holding every voice setting (all menu entries except calibration,
+marquee and brightness), packed into 16 bytes each
+(`braids/preset_pack.h`). `SAVE` stores the FM jack's CV with the preset
+(none at 0 V); when that CV comes back and holds for 1 ms, the preset loads
+(`P 12` on the display). `LOAD` auditions the presets as you turn; click
+keeps, long press goes back. The presets live in their own flash pages below
+the settings (0x801E400-0x801F000, one of them scratch for rewriting) and
+survive firmware updates; the build now fails if the image would reach them
+(106016 of 107520 bytes used). Checked on the host against a model of the
+flash (`test_host/preset_flash_test.cc`, `test_host/preset_test.cc`). The
+menu's version entry reads `LN10`. Not yet tested on hardware.

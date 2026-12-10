@@ -45,7 +45,9 @@ enum UiMode {
   MODE_MENU,
   MODE_CALIBRATION_STEP_1,
   MODE_CALIBRATION_STEP_2,
-  MODE_MARQUEE_EDITOR
+  MODE_MARQUEE_EDITOR,
+  MODE_PRESET_LOAD,  // turning auditions the saved presets
+  MODE_PRESET_SAVE  // turning picks the slot
 };
 
 class Ui {
@@ -107,6 +109,12 @@ class Ui {
   }
 #endif  // PROFILE_LOAD
 
+  // CV recall of presets waits while LOAD or SAVE is open: a CV set up for
+  // saving must not first load the preset already tied to it.
+  inline bool preset_mode() const {
+    return mode_ == MODE_PRESET_LOAD || mode_ == MODE_PRESET_SAVE;
+  }
+
   // Overrides oscillator shape display when in meta mode.
   inline void set_meta_shape(MacroOscillatorShape shape) {
     meta_shape_ = shape;
@@ -117,6 +125,7 @@ class Ui {
   void OnClick();
   void OnLongClick();
   void RefreshDisplay();
+  void ShowMessage(const char* text);
 
   stmlib::EventQueue<16> queue_;
   
@@ -144,8 +153,10 @@ class Ui {
   bool blink_;
   
   MacroOscillatorShape meta_shape_;
-  bool zero_done_;
-  uint32_t zero_done_time_;
+  // A word shown in the menu for a second ("C OK", "S CV").
+  const char* message_;
+  uint32_t message_time_;
+  int16_t preset_slot_;
   char info_text_[kDisplayWidth + 1];
   uint32_t info_time_;
   bool info_active_;
