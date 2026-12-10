@@ -71,6 +71,8 @@ const SettingsData kInitSettings = {
   { 0, 0 },
   { 32768, 32768 },
   "GREETINGS FROM MUTABLE INSTRUMENTS *EDIT ME*",
+  0,  // Drive
+  0,  // Sub
   COLOR_PATH_LINE,
   6,  // Envelope jitter depth
 };
@@ -85,10 +87,16 @@ void Settings::Init() {
     Reset();
   }
   // Older firmware allowed a longer marquee: its last characters are now
-  // the color path and jitter bytes. A path byte that held a character
-  // starts at LINE instead of being clipped to the last path.
+  // the drive, sub, color path and jitter bytes. A byte that held a
+  // character starts at 0 instead of being clipped to the maximum.
   if (data_.color_path >= COLOR_PATH_LAST) {
     data_.color_path = COLOR_PATH_LINE;
+  }
+  if (data_.drive > 15) {
+    data_.drive = 0;
+  }
+  if (data_.sub > 15) {
+    data_.sub = 0;
   }
   data_.marquee_text[kMaxMarqueeLength] = '\0';
   // A value out of range (a byte that meant something else in an older
@@ -355,10 +363,13 @@ const SettingMetadata Settings::metadata_[] = {
   { 0, 11, "ROOT", note_values },
   { 0, 15, "JITR", zero_to_fifteen_values },
   { 0, COLOR_PATH_LAST - 1, "PATH", color_path_values },
+  { 0, 15, "DRIV", zero_to_fifteen_values },
+  { 0, 15, "SUB ", zero_to_fifteen_values },
   { 0, 0, "CAL.", NULL },
+  { 0, 0, "ZERO", NULL },  // COARSE fully down = C (long press)
   { 0, 0, "    ", NULL },  // Placeholder for CV tester
   { 0, 0, "    ", NULL },  // Placeholder for marquee
-  { 0, 0, "LNX5", NULL },  // Version string: MicroBraids-LNX step 5
+  { 0, 0, "LNX6", NULL },  // Version string: MicroBraids-LNX step 6
 };
 
 /* static */
@@ -367,7 +378,9 @@ const Setting Settings::settings_order_[] = {
   SETTING_META_MODULATION,
   SETTING_FILTER_TYPE,
   SETTING_FILTER_RESONANCE,
+  SETTING_DRIVE,
   SETTING_COLOR_PATH,
+  SETTING_SUB,
   SETTING_RESOLUTION,
   SETTING_SAMPLE_RATE,
   SETTING_TRIG_SOURCE,
@@ -387,6 +400,7 @@ const Setting Settings::settings_order_[] = {
   SETTING_SIGNATURE,
   SETTING_BRIGHTNESS,
   SETTING_CALIBRATION,
+  SETTING_COARSE_ZERO,
   SETTING_CV_TESTER,
   SETTING_MARQUEE,
   SETTING_VERSION,

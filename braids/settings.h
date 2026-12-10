@@ -161,10 +161,13 @@ enum Setting {
   SETTING_QUANTIZER_ROOT,
   SETTING_ENV_JITTER,  // stored in its own byte, see SettingsData
   SETTING_COLOR_PATH,  // likewise
-  SETTING_LAST_EDITABLE_SETTING = SETTING_COLOR_PATH,
+  SETTING_DRIVE,  // likewise
+  SETTING_SUB,  // likewise
+  SETTING_LAST_EDITABLE_SETTING = SETTING_SUB,
   
   // Not settings per-se, but used for menu display!
   SETTING_CALIBRATION,
+  SETTING_COARSE_ZERO,
   SETTING_CV_TESTER,
   SETTING_MARQUEE,
   SETTING_VERSION,
@@ -200,17 +203,19 @@ struct SettingsData {
   int16_t parameter_cv_offset[2];
   uint16_t parameter_cv_scale[2];
   
-  // The last two bytes of the marquee text hold the color path (step 5) and
-  // the envelope jitter depth (step 3), so the block keeps its size (and
-  // checksum) and the calibration survives the update. The marquee is two
-  // characters shorter (52 at most).
-  char marquee_text[53];
+  // The last bytes of the marquee text hold the drive and sub level (step
+  // 6), the color path (step 5) and the envelope jitter depth (step 3), so
+  // the block keeps its size (and checksum) and the calibration survives
+  // the update. The marquee is four characters shorter (50 at most).
+  char marquee_text[51];
+  uint8_t drive;
+  uint8_t sub;
   uint8_t color_path;
   uint8_t env_jitter;
   char magic_byte;
 };
 
-const size_t kMaxMarqueeLength = 52;
+const size_t kMaxMarqueeLength = 50;
 
 struct SettingMetadata {
   uint8_t min_value;
@@ -238,15 +243,28 @@ class Settings {
   void Reset();
   
   // Each editable setting is one byte of SettingsData, at the offset of its
-  // index, except the jitter depth and color path, which live at the end of
+  // index, except the settings added since step 3, which live at the end of
   // the block.
   static size_t Offset(Setting setting) {
-    if (setting == SETTING_ENV_JITTER) {
-      return offsetof(SettingsData, env_jitter);
-    } else if (setting == SETTING_COLOR_PATH) {
-      return offsetof(SettingsData, color_path);
+    switch (setting) {
+      case SETTING_ENV_JITTER: return offsetof(SettingsData, env_jitter);
+      case SETTING_COLOR_PATH: return offsetof(SettingsData, color_path);
+      case SETTING_DRIVE: return offsetof(SettingsData, drive);
+      case SETTING_SUB: return offsetof(SettingsData, sub);
+      default: return static_cast<size_t>(setting);
     }
-    return static_cast<size_t>(setting);
+  }
+
+  // COARSE fully down and nothing in V/OCT: shifts the pitch offset so this
+  // reading lands on the middle of a C (the nearest one), so the knob's
+  // bottom end is in tune and away from the quantizer's note boundaries.
+  void ZeroCoarse(int32_t pitch_adc_code) {
+    int32_t pitch = (pitch_adc_code * data_.pitch_cv_scale >> 12) +
+        data_.pitch_cv_offset;
+    const int32_t kOctave = 12 << 7;
+    int32_t t = pitch + kOctave / 2;
+    int32_t octaves = t >= 0 ? t / kOctave : -((kOctave - 1 - t) / kOctave);
+    data_.pitch_cv_offset += octaves * kOctave - pitch;
   }
 
   void SetValue(Setting setting, uint8_t value) {
@@ -286,6 +304,14 @@ class Settings {
 
   inline ColorPathType color_path() const {
     return static_cast<ColorPathType>(data_.color_path);
+  }
+
+  inline uint8_t drive() const {
+    return data_.drive;
+  }
+
+  inline uint8_t sub() const {
+    return data_.sub;
   }
 
   inline uint8_t signature() const {

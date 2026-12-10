@@ -4,10 +4,10 @@
 //
 //   test_host/morph_test test_host/envelopes.csv
 //   test_host/filter_test            (writes test_host/filter_response.csv)
-//   node tools/plot_overview.js firmware/step5/overview.html
+//   node tools/plot_overview.js firmware/step6/overview.html
 const fs = require('fs');
 
-const out = process.argv[2] || 'firmware/step5/overview.html';
+const out = process.argv[2] || 'firmware/step6/overview.html';
 
 function readCsv(path) {
   const lines = fs.readFileSync(path, 'utf8').trim().split(/\r?\n/);
@@ -36,7 +36,7 @@ const SEG = {
 };
 // Glyph 0xA1 + 3 * left + right (braids/resources/characters.py).
 const PLOT_GLYPHS = ['d', 'nk', 'nj', 'pl', 'pk', 'pj', 'gl', 'gk', 'a'];
-const PLOT_TIMES = [12, 120, 600, 1600, 4000].map(b => b / 4000);  // s
+const PLOT_TIMES = [12, 160, 800, 2400, 6000].map(b => b / 4000);  // s
 
 function glyphSvg(segs, x, y, scale) {
   let s = '';
@@ -78,7 +78,7 @@ function plotGlyphs(rows) {
 function envelopePanel(state) {
   const k = state * STEPS / 8;
   const clean = env.filter(r => r.knob === k && r.jitter === 0);
-  const W = 260, H = 120, T = 1.5;
+  const W = 260, H = 120, T = 3.0;
   const x = t => 30 + (t / T) * (W - 40);
   const y = v => 10 + (1 - v / 65535) * (H - 30);
   let s = `<svg viewBox="0 0 ${W} ${H}" class="chart" role="img" aria-label="${STATES[state]} envelope">`;
@@ -231,16 +231,16 @@ td.n { text-align: right; font-variant-numeric: tabular-nums; }
 
 const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MicroBraids-LNX step 5</title><style>${css}</style></head>
+<title>MicroBraids-LNX step 6</title><style>${css}</style></head>
 <body><main>
-<h1>MicroBraids-LNX step 5</h1>
+<h1>MicroBraids-LNX step 6</h1>
 <p>Envelope states on the FINE knob, the filter, and how far the COLOR path reaches.</p>
 
 <h2>FINE: nine envelope states</h2>
 <p>Dark line: the envelope as set by FINE, no jitter. Light lines: six strikes at full jitter (JITR 15, just before the next state)
 (level, timing, punch and a stick bounce at the attack/decay border vary per strike).
 Below each: what the display shows while you turn FINE, sampled at the dotted lines
-(3 ms, 30 ms, 0.15 s, 0.4 s, 1 s).</p>
+(3 ms, 40 ms, 0.2 s, 0.6 s, 1.5 s).</p>
 <div class="legend"><span><i class="sw" style="background:var(--env)"></i>envelope</span>
 <span><i class="sw" style="background:var(--jit)"></i>jittered strikes</span>
 <span><i class="sw" style="background:var(--probe)"></i>display sample times</span></div>

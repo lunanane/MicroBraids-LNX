@@ -49,6 +49,7 @@ void Ui::Init() {
   setting_ = SETTING_OSCILLATOR_SHAPE;
   setting_index_ = 0;
   info_active_ = false;
+  zero_done_ = false;
 }
 
 void Ui::ShowInfo(const char* text) {
@@ -169,7 +170,11 @@ void Ui::RefreshDisplay() {
             }
           }
           display_.Print(text);
+        } else if (setting_ == SETTING_COARSE_ZERO && zero_done_ &&
+                   system_clock.milliseconds() - zero_done_time_ < 1000) {
+          display_.Print("C OK");
         } else {
+          zero_done_ = false;
           display_.Print(settings.metadata(setting_).name);
         }
       }
@@ -219,6 +224,11 @@ void Ui::OnLongClick() {
         if (length < kMaxMarqueeLength) {  // room for the end marker
           settings.mutable_marquee_text()[length] = '\xA0';
         }
+      } else if (setting_ == SETTING_COARSE_ZERO) {
+        settings.ZeroCoarse(cv_[2]);
+        settings.Save();
+        zero_done_time_ = system_clock.milliseconds();
+        zero_done_ = true;
       } else if (setting_ == SETTING_VERSION) {
         settings.Reset();
         settings.Save();

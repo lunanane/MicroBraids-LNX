@@ -15,7 +15,7 @@ Firmware updates are in [firmware/](firmware).
 | V/OCT + COARSE | pitch | pitch, **always snapped to semitones** |
 | FINE | fine tune | **envelope morph**: strike → drum → pluck → ring → bow → swell → pad → breath → reverse |
 | TIMBRE knob + jack | timbre | **filter cutoff**, 20 Hz – 13 kHz (the small knob next to it is the jack's attenuverter, as before) |
-| COLOR knob + jack | colour | a **timbre/colour path**, chosen with `PATH` (filter `OFF`: TIMBRE and COLOR as stock) |
+| COLOR knob + jack | colour | a **timbre/colour path**, chosen with `PATH`, kept inside each model's bass-safe range (filter `OFF`: TIMBRE and COLOR as stock) |
 | FM jack | pitch FM | preset CV input (planned); no longer moves the pitch |
 | Menu `VCA` | envelope → VCA on/off | envelope → VCA **depth 0–15** |
 | Menu `ASYM` | (was `DRFT`, VCO drift) | pulls VCA and filter envelopes apart: VCA opens early and lingers (gently, so `VCA` depth still counts), filter opens late and closes early |
@@ -25,6 +25,9 @@ Firmware updates are in [firmware/](firmware).
 | Menu `FILT` | – | filter type: `LP12`, `LP24`, `BP12`, `HP12`, `OFF` |
 | Menu `RESO` | – | filter resonance 0–15 (`LP24` self-oscillates at 15) |
 | Menu `FLT` | (was `TIM`, envelope → timbre) | envelope → cutoff, up to +8 octaves (→ timbre when `FILT` is `OFF`) |
+| Menu `DRIV` | – | drive 0–15 before the filter: +1 to +18 dB into a soft clipper (thicker, louder) |
+| Menu `SUB` | – | sine one octave down, 0–15, mixed after the filter and before the VCA |
+| Menu `ZERO` | – | long press with COARSE fully down and nothing in V/OCT: that position becomes an exact C |
 
 The quantizer is never off: `QNTZ` at the first position snaps to semitones, the
 other scales work as before, with a little more hysteresis so a noisy CV or a
@@ -39,10 +42,11 @@ self-oscillates in tune at `RESO` 15. The cutoff follows the played note at
 half rate around middle C. Response curves: `tools/plot_filter.py`, checks:
 `test_host/filter_test.cc`.
 
-**The envelope** (FINE) runs through nine states, all playable and snappy:
-from a 0.15 s strike with a little snap ("punch") at the start, through plucks
-and rings, to swells of at most 0.75 s; nothing lasts longer than about 1.3 s,
-so with `VCA` up the envelope closes between notes. `JITR` makes each strike a little
+**The envelope** (FINE) runs through nine states: a 0.2 s strike with a little
+snap ("punch") at the start, a drum, a 0.7 s pluck, then rings, bowed and
+swelling notes and pads that decay for 1.3–2.7 s, and a reverse swell.
+Explore it (with jitter, ASYM, VCA depth and notes in a row) in
+`firmware/step6/envelope.html`, made by `node tools/plot_envelope.js`. `JITR` makes each strike a little
 different, like a hand on a drum: softer or harder, a little early or late, and
 sometimes a stick bounce right after the hit.
 

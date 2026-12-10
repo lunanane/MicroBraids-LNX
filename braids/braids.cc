@@ -39,6 +39,7 @@
 #include "braids/drivers/system.h"
 #include "braids/envelope.h"
 #include "braids/envelope_morph.h"
+#include "braids/param_window.h"
 #include "braids/filter.h"
 #include "braids/macro_oscillator.h"
 #include "braids/quantizer.h"
@@ -58,6 +59,7 @@ const size_t kNumBlocks = 4;
 const size_t kBlockSize = 24;
 
 MacroOscillator osc;
+AnalogOscillator sub_osc;  // menu SUB: a sine one octave down
 Envelope envelope;
 Filter filter;
 Adc adc;
@@ -203,6 +205,8 @@ void Init() {
   current_sample = 0;
   
   envelope.Init();
+  sub_osc.Init();
+  sub_osc.set_shape(OSC_SHAPE_SINE);
   filter.Init();
   ws.Init(GetUniqueId(1));
 #ifdef PROFILE_LOAD
@@ -226,11 +230,43 @@ const uint16_t decimation_factors[] = { 24, 12, 6, 4, 3, 2, 1 };
 // ASYM pulls the VCA and the filter apart, as on a struck or blown body
 // where brightness fades before loudness: the VCA envelope bends up with
 // y + a/2 * y * (1 - y) (opens early, lingers), the filter envelope bends down
-// with y - a * y * (1 - y) (opens late, closes early).
+// with y - a/2 * y * (1 - y) (opens late, closes early). Step3 bent the
+// filter by the full a: at ASYM 15 the filter then opened half as far on
+// average, which made everything darker and duller than step2.
 uint32_t FilterEnvelope(uint32_t envelope) {
   int32_t asym = settings.env_asym();
   int32_t y = envelope;
-  return y - (((y * (65535 - y)) >> 16) * asym) / 15;
+  return y - (((y * (65535 - y)) >> 16) * asym) / 30;
+}
+
+// Soft clipper on the int16 scale: y = x - 4/27 x^3 (with 1.0 = full
+// scale), unity gain for small signals, reaching full scale at 1.5 times
+// full scale and flat beyond.
+inline int16_t SoftClip(int32_t x) {
+  if (x >= 49151) {
+    return 32767;
+  } else if (x <= -49151) {
+    return -32767;
+  }
+  uint32_t a = x >= 0 ? x : -x;
+  uint32_t a2 = (a * a) >> 15;
+  uint32_t a3 = (a2 * a) >> 15;
+  int32_t correction = (a3 * 4855) >> 15;  // 4/27 in Q15
+  return x >= 0 ? x - correction : x + correction;
+}
+
+// DRIV 1..15: gain 2^(d/5) before the filter, +1.2 dB to +18 dB, into the
+// soft clipper: thicker, compressed and louder; the filter then smooths
+// the added harmonics. Q12.
+const uint16_t kDriveGain[16] = {
+  4096, 4705, 5405, 6208, 7131, 8192, 9410, 10809,
+  12417, 14263, 16384, 18820, 21619, 24834, 28526, 32767 };
+
+// With the filter on, each model's TIMBRE and COLOR are squeezed into the
+// window where its fundamental holds (param_window.h): no model thins out
+// like a highpass at the top of the COLOR path.
+inline uint16_t ParamWindow(uint16_t value, uint8_t lo, uint8_t hi) {
+  return (lo << 7) + ((value * (hi - lo + 1)) >> 8);
 }
 
 // VCA gain from the envelope: depth (0 = VCA off, 15 = fully closed between
@@ -312,10 +348,10 @@ int32_t FilterCutoff(int32_t knob, uint32_t envelope, int32_t pitch,
 }
 
 // The envelope drawn on the display as a 5-point line plot, at 3 ms,
-// 30 ms, 0.15 s, 0.4 s and 1 s (log time, so length shows as well as shape),
+// 40 ms, 0.2 s, 0.6 s and 1.5 s (log time, so length shows as well as shape),
 // each point at one of three heights. Glyphs 0xA1 + 3 * left + right.
 void EnvelopePlot(char* text) {
-  static const uint16_t kTimes[5] = { 12, 120, 600, 1600, 4000 };
+  static const uint16_t kTimes[5] = { 12, 160, 800, 2400, 6000 };
   uint8_t level[5];
   for (int i = 0; i < 5; ++i) {
     uint16_t v = envelope.Preview(kTimes[i]);
@@ -468,6 +504,9 @@ void RenderBlock() {
     int32_t position = settings.adc_to_parameter(1, adc.channel(1));
     position += filter_env * settings.GetValue(SETTING_AD_COLOR) >> 5;
     ColorPath(position, parameters);
+    const uint8_t* window = kParamWindow[osc.shape()];
+    parameters[0] = ParamWindow(parameters[0], window[0], window[1]);
+    parameters[1] = ParamWindow(parameters[1], window[2], window[3]);
   } else {
     for (uint16_t i = 0; i < 2; ++i) {
       int32_t value = settings.adc_to_parameter(i, adc.channel(i));
@@ -550,12 +589,33 @@ void RenderBlock() {
       render_buffer[i] = held_sample;
     }
   }
+  if (settings.drive()) {
+    int32_t drive = kDriveGain[settings.drive()];
+    for (size_t i = 0; i < kBlockSize; ++i) {
+      render_buffer[i] = SoftClip(render_buffer[i] * drive >> 12);
+    }
+  }
   filter.Process(
       filter_type,
       cutoff,
       settings.GetValue(SETTING_FILTER_RESONANCE),
       render_buffer,
       kBlockSize);
+  // SUB: a sine one octave down, after the filter (so the low end is there
+  // whatever the filter and the model do), before the VCA. Level 1..15 up
+  // to 3/4 of full scale, the sum through the soft clipper.
+  if (settings.sub()) {
+    static const uint8_t kNoSync[kBlockSize] = { 0 };
+    int16_t sub_buffer[kBlockSize];
+    int32_t sub_pitch = pitch - (12 << 7);
+    sub_osc.set_pitch(sub_pitch < 0 ? 0 : sub_pitch);
+    sub_osc.Render(kNoSync, sub_buffer, NULL, kBlockSize);
+    int32_t level = settings.sub() * 1638;  // Q15, 15 -> 0.75
+    for (size_t i = 0; i < kBlockSize; ++i) {
+      render_buffer[i] = SoftClip(
+          render_buffer[i] + (sub_buffer[i] * level >> 15));
+    }
+  }
   int32_t gain = VcaGain(ad_value);
   uint16_t signature = settings.signature() * settings.signature() * 4095;
   if (signature) {

@@ -144,6 +144,8 @@ class Ui {
   bool blink_;
   
   MacroOscillatorShape meta_shape_;
+  bool zero_done_;
+  uint32_t zero_done_time_;
   char info_text_[kDisplayWidth + 1];
   uint32_t info_time_;
   bool info_active_;
