@@ -388,7 +388,7 @@ const SettingMetadata Settings::metadata_[] = {
   { 0, 0, "ZERO", NULL },  // COARSE fully down = C (long press)
   { 0, 0, "    ", NULL },  // Placeholder for CV tester
   { 0, 0, "    ", NULL },  // Placeholder for marquee
-  { 0, 0, "LN11", NULL },  // Version string: MicroBraids-LNX step 11
+  { 0, 0, "LN12", NULL },  // Version string: MicroBraids-LNX step 12
 };
 
 /* static */
@@ -397,9 +397,12 @@ const Setting Settings::settings_order_[] = {
   // presets. Attack and decay are set by the FINE knob (envelope morph).
   SETTING_OSCILLATOR_SHAPE,
   SETTING_AD_TIMBRE,
+  SETTING_FILTER_RESONANCE,
   SETTING_AD_FM,
   SETTING_AD_COLOR,
   SETTING_AD_VCA,
+  SETTING_DRIVE,
+  SETTING_SUB,
   SETTING_ENV_ASYM,
   SETTING_ENV_JITTER,
   SETTING_ASYM_MODE,
@@ -407,10 +410,7 @@ const Setting Settings::settings_order_[] = {
   SETTING_PRESET_LOAD,
   SETTING_META_MODULATION,
   SETTING_FILTER_TYPE,
-  SETTING_FILTER_RESONANCE,
-  SETTING_DRIVE,
   SETTING_COLOR_PATH,
-  SETTING_SUB,
   SETTING_RESOLUTION,
   SETTING_SAMPLE_RATE,
   SETTING_TRIG_SOURCE,

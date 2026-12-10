@@ -14,6 +14,7 @@ README); the `.bin` is the same firmware for an ST-Link at `0x08004000`.
 | [step7](step7) | see git log | `ubraids-step7.wav`; `ubraids-step7-profile.wav` with the load display; [envelope.html](step7/envelope.html) (interactive) |
 | [step10](step10) | see git log | `ubraids-step10.wav`; `ubraids-step10-profile.wav` with the load display |
 | [step11](step11) | see git log | `ubraids-step11.wav`; `ubraids-step11-profile.wav` with the load display |
+| [step12](step12) | see git log | `ubraids-step12.wav`; `ubraids-step12-profile.wav` with the load display |
 | [step8](step8) | see git log | `ubraids-step8.wav`; `ubraids-step8-profile.wav` with the load display; [envelope.html](step8/envelope.html) (interactive, all `AMOD` modes) |
 | [step9](step9) | see git log | `ubraids-step9.wav`; `ubraids-step9-profile.wav` with the load display; [envelope.html](step9/envelope.html) (interactive) |
 
@@ -139,3 +140,9 @@ menu's version entry reads `LN10`. Not yet tested on hardware.
 `RANG`, `OCTV`, `QNTZ`, `ROOT`, `FLAT`, `SIGN`, `BRIG`, `CAL.`, `ZERO`,
 the CV tester, the marquee and the version (`LN11`). Nothing else changed:
 settings and presets carry over. Not yet tested on hardware.
+
+**step12:** menu order again: `WAVE`, `FLT`, `RESO`, `FM`, `COL`, `VCA`, `DRIV`,
+`SUB`, `ASYM`, `JITR`, `AMOD`, `SAVE`, `LOAD`, then `META`, `FILT`, `PATH`,
+`BITS`, `RATE`, `TSRC`, `TDLY`, `RANG`, `OCTV`, `QNTZ`, `ROOT`, `FLAT`, `SIGN`,
+`BRIG`, `CAL.`, `ZERO`, the CV tester, the marquee and the version (`LN12`).
+Settings and presets carry over. Not yet tested on hardware.
