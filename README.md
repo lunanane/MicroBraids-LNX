@@ -15,11 +15,12 @@ Firmware updates are in [firmware/](firmware).
 | V/OCT + COARSE | pitch | pitch, **always snapped to semitones** |
 | FINE | fine tune | **envelope morph**: strike → drum → pluck → ring → bow → swell → pad → breath → reverse |
 | TIMBRE knob + jack | timbre | **filter cutoff**, 20 Hz – 13 kHz (the small knob next to it is the jack's attenuverter, as before) |
-| COLOR knob + jack | colour | one **timbre/colour path**: timbre leads, colour follows (filter `OFF`: TIMBRE and COLOR as stock) |
+| COLOR knob + jack | colour | a **timbre/colour path**, chosen with `PATH` (filter `OFF`: TIMBRE and COLOR as stock) |
 | FM jack | pitch FM | preset CV input (planned); no longer moves the pitch |
 | Menu `VCA` | envelope → VCA on/off | envelope → VCA **depth 0–15** |
 | Menu `ASYM` | (was `DRFT`, VCO drift) | pulls VCA and filter envelopes apart: VCA opens early and lingers (gently, so `VCA` depth still counts), filter opens late and closes early |
 | Menu `JITR` | – | per-strike jitter 0–15: level, timing, punch, stick bounce |
+| Menu `PATH` | – | COLOR's path through the oscillator's timbre × colour: `LINE` (timbre leads, colour follows), `MIRR` (colour leads), `SERP` (serpentine: colour rises while timbre sweeps up and down four times), `ANTI` (the other diagonal) |
 | Menu `ATT`, `DEC` | attack, decay | removed (set by FINE) |
 | Menu `FILT` | – | filter type: `LP12`, `LP24`, `BP12`, `HP12`, `OFF` |
 | Menu `RESO` | – | filter resonance 0–15 (`LP24` self-oscillates at 15) |

@@ -8,7 +8,8 @@ README); the `.bin` is the same firmware for an ST-Link at `0x08004000`.
 | [step1](step1) | `fd52132` | `ubraids-step1.wav`; `ubraids-step1-profile.wav` adds the CPU load display (`L xx`) |
 | [step2](step2) | see git log | `ubraids-step2.wav`; `ubraids-step2-profile.wav` with the load display |
 | [step3](step3) | see git log | `ubraids-step3.wav`; `ubraids-step3-profile.wav` with the load display |
-| [step4](step4) | see git log | `ubraids-step4.wav`; `ubraids-step4-profile.wav` with the load display; [overview.html](step4/overview.html) |
+| [step4](step4) | see git log | `ubraids-step4.wav`; `ubraids-step4-profile.wav` with the load display |
+| [step5](step5) | see git log | `ubraids-step5.wav`; `ubraids-step5-profile.wav` with the load display; [overview.html](step5/overview.html) |
 
 **step1:** pitch always snapped to semitones; FINE = envelope morph
 ([shapes](step1/step1-envelope-morph.png)); menu `VCA` = depth 0–15, `ASYM` added,
@@ -47,5 +48,13 @@ its floor is lower (-24 dB at most), so a high `ASYM` no longer holds the VCA
 open. Jitter is stronger: half the `JITR` depth everywhere (a third before), all
 of it just before the next state, default 6. The square oscillator has a fast
 path when nothing syncs it (same output, fewer cycles), for `-_x3`. The menu's
-version entry reads `LNX4`. Plots: [overview.html](step4/overview.html). Not yet
-tested on hardware.
+version entry reads `LNX4`. Not yet tested on hardware.
+
+**step5:** new menu entry `PATH` (after `RESO`) picks the COLOR knob's path through
+the oscillator's timbre × colour plane when the filter is on: `LINE` (as before),
+`MIRR` (colour leads, timbre follows), `SERP` (serpentine: colour rises steadily
+while timbre sweeps up and down four times, within 10% of 64% of all combinations
+against 28% for `LINE`) and `ANTI` (the other diagonal, from bright/plain to
+dark/coloured). All four together come within 10% of 87%. The path byte takes
+one more marquee character (52 at most). The menu's version entry reads `LNX5`.
+Plots: [overview.html](step5/overview.html). Not yet tested on hardware.

@@ -4,10 +4,10 @@
 //
 //   test_host/morph_test test_host/envelopes.csv
 //   test_host/filter_test            (writes test_host/filter_response.csv)
-//   node tools/plot_overview.js firmware/step4/overview.html
+//   node tools/plot_overview.js firmware/step5/overview.html
 const fs = require('fs');
 
-const out = process.argv[2] || 'firmware/step4/overview.html';
+const out = process.argv[2] || 'firmware/step5/overview.html';
 
 function readCsv(path) {
   const lines = fs.readFileSync(path, 'utf8').trim().split(/\r?\n/);
@@ -127,7 +127,19 @@ function filterPanel(type) {
 }
 
 // --- COLOR path coverage --------------------------------------------------
-const PATH = [[0, 8192], [14000, 6000], [22000, 16384], [27000, 28000], [32767, 32767]];
+// The paths, read from braids/braids.cc (kColorPaths) so the page follows the firmware.
+const PATH_NAMES = ['LINE', 'MIRR', 'SERP', 'ANTI'];
+const PATHS = (() => {
+  const src = fs.readFileSync('braids/braids.cc', 'utf8');
+  const body = src.slice(src.indexOf('kColorPaths['), src.indexOf('};', src.indexOf('kColorPaths[')));
+  const nums = body.slice(body.indexOf('{')).match(/-?\d+/g).map(Number);
+  const paths = [];
+  for (let p = 0; p < nums.length / 10; ++p) {
+    paths.push([0, 1, 2, 3, 4].map(i => [nums[p * 10 + i * 2], nums[p * 10 + i * 2 + 1]]));
+  }
+  if (paths.length !== PATH_NAMES.length) throw new Error('kColorPaths: ' + paths.length + ' paths');
+  return paths;
+})();
 function dist(p, poly) {
   let best = 1e9;
   for (let i = 0; i < poly.length - 1; ++i) {
@@ -139,12 +151,26 @@ function dist(p, poly) {
   }
   return best / 32767;
 }
-function coveragePanel() {
+const N_COV = 40;
+function coverage(paths) {
+  let near = 0, mid = 0;
+  for (let i = 0; i < N_COV; ++i) for (let j = 0; j < N_COV; ++j) {
+    const p = [(i + 0.5) / N_COV * 32767, (j + 0.5) / N_COV * 32767];
+    const d = Math.min(...paths.map(path => dist(p, path)));
+    if (d <= 0.1) ++near;
+    if (d <= 0.2) ++mid;
+  }
+  return [near, mid].map(n => Math.round(100 * n / (N_COV * N_COV)) + '%');
+}
+function corner(path, t, c) {
+  return Math.round(100 * dist([t, c], path)) + '%';
+}
+function coveragePanel(PATH, name) {
   const S = 280, M = 34;
   const px = t => M + t / 32767 * (S - M - 10);
   const py = c => S - M + 10 - c / 32767 * (S - M - 10) - 10;
-  let s = `<svg viewBox="0 0 ${S} ${S}" class="chart square" role="img" aria-label="COLOR path in the timbre x colour plane">`;
-  const N = 40, cell = (S - M - 10) / N;
+  let s = `<svg viewBox="0 0 ${S} ${S}" class="chart square" role="img" aria-label="COLOR path ${name} in the timbre x colour plane">`;
+  const N = N_COV, cell = (S - M - 10) / N;
   for (let i = 0; i < N; ++i) for (let j = 0; j < N; ++j) {
     const p = [(i + 0.5) / N * 32767, (j + 0.5) / N * 32767];
     const d = dist(p, PATH);
@@ -158,7 +184,7 @@ function coveragePanel() {
   });
   s += `<text x="${(S + M) / 2}" y="${S - 6}" class="label" text-anchor="middle">oscillator TIMBRE →</text>`;
   s += `<text x="12" y="${(S - M) / 2}" class="label" text-anchor="middle" transform="rotate(-90 12 ${(S - M) / 2})">oscillator COLOR →</text>`;
-  return s + '</svg>';
+  return `<figure class="panel"><figcaption><b>PATH ${name}</b></figcaption>${s}</svg></figure>`;
 }
 
 const css = `
@@ -205,9 +231,9 @@ td.n { text-align: right; font-variant-numeric: tabular-nums; }
 
 const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MicroBraids-LNX step 4</title><style>${css}</style></head>
+<title>MicroBraids-LNX step 5</title><style>${css}</style></head>
 <body><main>
-<h1>MicroBraids-LNX step 4</h1>
+<h1>MicroBraids-LNX step 5</h1>
 <p>Envelope states on the FINE knob, the filter, and how far the COLOR path reaches.</p>
 
 <h2>FINE: nine envelope states</h2>
@@ -230,25 +256,16 @@ LP24 at RESO 15 self-oscillates, so its line sits at the top. Since step 3 the s
 <div class="grid2">${['LP12', 'LP24', 'BP12', 'HP12'].map(filterPanel).join('')}</div>
 
 <h2>COLOR path: which timbre/colour combinations are reachable</h2>
-<div class="cov-wrap">
-<div style="flex:1 1 300px; max-width:420px">${coveragePanel()}
+<p>With the filter on, the COLOR knob walks a line through the oscillator's TIMBRE &times; COLOR plane;
+the menu entry PATH picks which line. One knob cannot cover a plane, but the four paths together
+leave little out of reach. Labels: knob position.</p>
 <div class="legend"><span><i class="sw" style="background:var(--near)"></i>within 10% of the path</span>
-<span><i class="sw" style="background:var(--mid)"></i>within 20%</span></div></div>
-<div style="flex:1 1 300px">
-<p>With the filter on, the COLOR knob walks one line through the oscillator's TIMBRE &times; COLOR plane.
-One knob cannot cover a plane: low timbre with high colour, and high timbre with low colour,
-are out of reach.</p>
-<table><tr><th>Path</th><th>within 10%</th><th>within 20%</th></tr>
-<tr><td>current (timbre leads)</td><td class="n">28%</td><td class="n">53%</td></tr>
-<tr><td>mirrored (colour leads)</td><td class="n">28%</td><td class="n">53%</td></tr>
-<tr><td>current + mirrored (menu choice)</td><td class="n">44%</td><td class="n">69%</td></tr>
-<tr><td>serpentine, 3 passes</td><td class="n">58%</td><td class="n">92%</td></tr></table>
-<table><tr><th>Corner</th><th>distance from the path</th></tr>
-<tr><td>timbre low, colour low</td><td class="n">25%</td></tr>
-<tr><td>timbre low, colour high</td><td class="n">75%</td></tr>
-<tr><td>timbre high, colour low</td><td class="n">57%</td></tr>
-<tr><td>timbre high, colour high</td><td class="n">0%</td></tr></table>
-</div></div>
+<span><i class="sw" style="background:var(--mid)"></i>within 20%</span></div>
+<div class="grid2">${PATHS.map((p, i) => coveragePanel(p, PATH_NAMES[i])).join('')}</div>
+<table><tr><th>PATH</th><th>within 10%</th><th>within 20%</th><th>corner T low C low</th><th>T low C high</th><th>T high C low</th><th>T high C high</th></tr>
+${PATHS.map((p, i) => { const [a, b] = coverage([p]); return `<tr><td>${PATH_NAMES[i]}</td><td class="n">${a}</td><td class="n">${b}</td>` +
+  [[0, 0], [0, 32767], [32767, 0], [32767, 32767]].map(([t, c]) => `<td class="n">${corner(p, t, c)}</td>`).join('') + '</tr>'; }).join('\n')}
+<tr><td>all four (switching)</td><td class="n">${coverage(PATHS)[0]}</td><td class="n">${coverage(PATHS)[1]}</td><td colspan="4"></td></tr></table>
 </main></body></html>
 `;
 fs.writeFileSync(out, html);

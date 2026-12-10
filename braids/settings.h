@@ -128,6 +128,16 @@ enum PitchRange {
   PITCH_RANGE_LFO  // This setting is hidden by default!
 };
 
+// The COLOR knob's path through the oscillator's TIMBRE x COLOR plane when
+// the filter is on (braids.cc, kColorPaths).
+enum ColorPathType {
+  COLOR_PATH_LINE,
+  COLOR_PATH_MIRROR,
+  COLOR_PATH_SERPENTINE,
+  COLOR_PATH_ANTI,
+  COLOR_PATH_LAST
+};
+
 enum Setting {
   SETTING_OSCILLATOR_SHAPE,
   SETTING_RESOLUTION,
@@ -150,7 +160,8 @@ enum Setting {
   SETTING_AD_VCA,
   SETTING_QUANTIZER_ROOT,
   SETTING_ENV_JITTER,  // stored in its own byte, see SettingsData
-  SETTING_LAST_EDITABLE_SETTING = SETTING_ENV_JITTER,
+  SETTING_COLOR_PATH,  // likewise
+  SETTING_LAST_EDITABLE_SETTING = SETTING_COLOR_PATH,
   
   // Not settings per-se, but used for menu display!
   SETTING_CALIBRATION,
@@ -189,15 +200,17 @@ struct SettingsData {
   int16_t parameter_cv_offset[2];
   uint16_t parameter_cv_scale[2];
   
-  // The last byte of the marquee text holds the envelope jitter depth, so
-  // the block keeps its size (and checksum) and the calibration survives
-  // the update. The marquee is one character shorter (53 at most).
-  char marquee_text[54];
+  // The last two bytes of the marquee text hold the color path (step 5) and
+  // the envelope jitter depth (step 3), so the block keeps its size (and
+  // checksum) and the calibration survives the update. The marquee is two
+  // characters shorter (52 at most).
+  char marquee_text[53];
+  uint8_t color_path;
   uint8_t env_jitter;
   char magic_byte;
 };
 
-const size_t kMaxMarqueeLength = 53;
+const size_t kMaxMarqueeLength = 52;
 
 struct SettingMetadata {
   uint8_t min_value;
@@ -225,11 +238,15 @@ class Settings {
   void Reset();
   
   // Each editable setting is one byte of SettingsData, at the offset of its
-  // index, except the jitter depth which lives at the end of the block.
+  // index, except the jitter depth and color path, which live at the end of
+  // the block.
   static size_t Offset(Setting setting) {
-    return setting == SETTING_ENV_JITTER
-        ? offsetof(SettingsData, env_jitter)
-        : static_cast<size_t>(setting);
+    if (setting == SETTING_ENV_JITTER) {
+      return offsetof(SettingsData, env_jitter);
+    } else if (setting == SETTING_COLOR_PATH) {
+      return offsetof(SettingsData, color_path);
+    }
+    return static_cast<size_t>(setting);
   }
 
   void SetValue(Setting setting, uint8_t value) {
@@ -265,6 +282,10 @@ class Settings {
 
   inline uint8_t env_jitter() const {
     return data_.env_jitter;
+  }
+
+  inline ColorPathType color_path() const {
+    return static_cast<ColorPathType>(data_.color_path);
   }
 
   inline uint8_t signature() const {

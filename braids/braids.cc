@@ -255,27 +255,39 @@ int32_t VcaGain(uint32_t envelope) {
   return 65535 - (((65535 - y) * depth) / 15);
 }
 
-// With the filter on, the COLOR knob walks one path through the oscillator's
-// TIMBRE x COLOR plane (TIMBRE is the filter cutoff now). Timbre leads and
-// color follows: the bottom of the knob is the plainest sound (timbre 0,
-// color low), first timbre opens while color dips, then color catches up,
-// and the top is both at full.
-const int16_t kColorPath[5][2] = {
+// With the filter on, the COLOR knob walks a path through the oscillator's
+// TIMBRE x COLOR plane (TIMBRE is the filter cutoff now). One knob can only
+// trace a line, so the menu entry PATH picks which line:
+//   LINE  timbre leads, color follows: the bottom of the knob is the
+//         plainest sound, first timbre opens while color dips, then color
+//         catches up, and the top is both at full.
+//   MIRR  the same with the roles swapped: color leads, timbre follows.
+//   SERP  serpentine: color rises steadily while timbre sweeps up, down, up
+//         and down, so the knob passes near most combinations (low timbre
+//         with high color too); the sound gets brighter and darker in turn.
+//   ANTI  the other diagonal: from full timbre with low color to low timbre
+//         with full color, the corners LINE never reaches.
+// Each path is 5 points, the knob walks them in 4 equal segments.
+const int16_t kColorPaths[COLOR_PATH_LAST][5][2] = {
   // timbre, color
-  { 0, 8192 },
-  { 14000, 6000 },
-  { 22000, 16384 },
-  { 27000, 28000 },
-  { 32767, 32767 },
+  { { 0, 8192 }, { 14000, 6000 }, { 22000, 16384 }, { 27000, 28000 },
+    { 32767, 32767 } },
+  { { 8192, 0 }, { 6000, 14000 }, { 16384, 22000 }, { 28000, 27000 },
+    { 32767, 32767 } },
+  { { 0, 0 }, { 32767, 8192 }, { 0, 16384 }, { 32767, 24576 },
+    { 0, 32767 } },
+  { { 32767, 0 }, { 26000, 10000 }, { 16384, 16384 }, { 6000, 24000 },
+    { 0, 32767 } },
 };
 
 void ColorPath(int32_t position, uint16_t* parameters) {
+  int32_t path = settings.color_path();
   CONSTRAIN(position, 0, 32767);
   int32_t segment = position >> 13;  // 0..3
   int32_t frac = position & 8191;
   for (int i = 0; i < 2; ++i) {
-    int32_t a = kColorPath[segment][i];
-    int32_t b = kColorPath[segment + 1][i];
+    int32_t a = kColorPaths[path][segment][i];
+    int32_t b = kColorPaths[path][segment + 1][i];
     parameters[i] = a + ((b - a) * frac >> 13);
   }
 }

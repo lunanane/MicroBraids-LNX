@@ -71,6 +71,7 @@ const SettingsData kInitSettings = {
   { 0, 0 },
   { 32768, 32768 },
   "GREETINGS FROM MUTABLE INSTRUMENTS *EDIT ME*",
+  COLOR_PATH_LINE,
   6,  // Envelope jitter depth
 };
 
@@ -83,8 +84,12 @@ void Settings::Init() {
   if (!storage.ParsimoniousLoad(&data_, &version_token_)) {
     Reset();
   }
-  // Older firmware allowed a 54-character marquee, whose terminator is now
-  // the jitter byte.
+  // Older firmware allowed a longer marquee: its last characters are now
+  // the color path and jitter bytes. A path byte that held a character
+  // starts at LINE instead of being clipped to the last path.
+  if (data_.color_path >= COLOR_PATH_LAST) {
+    data_.color_path = COLOR_PATH_LINE;
+  }
   data_.marquee_text[kMaxMarqueeLength] = '\0';
   // A value out of range (a byte that meant something else in an older
   // firmware) is clipped into range instead of triggering a full reset,
@@ -269,6 +274,13 @@ const char* const quantization_values[] = {
     "KTOD",
     "JOGE" };
 
+const char* const color_path_values[] = {
+    "LINE",
+    "MIRR",
+    "SERP",
+    "ANTI",
+};
+
 const char* const filter_type_values[] = {
     "LP12",
     "LP24",
@@ -342,10 +354,11 @@ const SettingMetadata Settings::metadata_[] = {
   { 0, 15, "\x8F""VCA", zero_to_fifteen_values },
   { 0, 11, "ROOT", note_values },
   { 0, 15, "JITR", zero_to_fifteen_values },
+  { 0, COLOR_PATH_LAST - 1, "PATH", color_path_values },
   { 0, 0, "CAL.", NULL },
   { 0, 0, "    ", NULL },  // Placeholder for CV tester
   { 0, 0, "    ", NULL },  // Placeholder for marquee
-  { 0, 0, "LNX4", NULL },  // Version string: MicroBraids-LNX step 4
+  { 0, 0, "LNX5", NULL },  // Version string: MicroBraids-LNX step 5
 };
 
 /* static */
@@ -354,6 +367,7 @@ const Setting Settings::settings_order_[] = {
   SETTING_META_MODULATION,
   SETTING_FILTER_TYPE,
   SETTING_FILTER_RESONANCE,
+  SETTING_COLOR_PATH,
   SETTING_RESOLUTION,
   SETTING_SAMPLE_RATE,
   SETTING_TRIG_SOURCE,
