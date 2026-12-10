@@ -71,6 +71,7 @@ const SettingsData kInitSettings = {
   { 0, 0 },
   { 32768, 32768 },
   "GREETINGS FROM MUTABLE INSTRUMENTS *EDIT ME*",
+  ASYM_MODE_LAG,
   0,  // Drive
   0,  // Sub
   COLOR_PATH_LINE,
@@ -91,6 +92,9 @@ void Settings::Init() {
   // character starts at 0 instead of being clipped to the maximum.
   if (data_.color_path >= COLOR_PATH_LAST) {
     data_.color_path = COLOR_PATH_LINE;
+  }
+  if (data_.asym_mode >= ASYM_MODE_LAST) {
+    data_.asym_mode = ASYM_MODE_LAG;
   }
   if (data_.drive > 15) {
     data_.drive = 0;
@@ -282,6 +286,18 @@ const char* const quantization_values[] = {
     "KTOD",
     "JOGE" };
 
+const char* const asym_mode_values[] = {
+    "LAG ",
+    "SPLT",
+    "WOBL",
+    "SLOW",
+    "FLUT",
+    "FOLD",
+    "STEP",
+    "INVR",
+    "BALL",
+};
+
 const char* const color_path_values[] = {
     "LINE",
     "MIRR",
@@ -365,11 +381,12 @@ const SettingMetadata Settings::metadata_[] = {
   { 0, COLOR_PATH_LAST - 1, "PATH", color_path_values },
   { 0, 15, "DRIV", zero_to_fifteen_values },
   { 0, 15, "SUB ", zero_to_fifteen_values },
+  { 0, ASYM_MODE_LAST - 1, "AMOD", asym_mode_values },
   { 0, 0, "CAL.", NULL },
   { 0, 0, "ZERO", NULL },  // COARSE fully down = C (long press)
   { 0, 0, "    ", NULL },  // Placeholder for CV tester
   { 0, 0, "    ", NULL },  // Placeholder for marquee
-  { 0, 0, "LNX7", NULL },  // Version string: MicroBraids-LNX step 7
+  { 0, 0, "LNX8", NULL },  // Version string: MicroBraids-LNX step 8
 };
 
 /* static */
@@ -391,6 +408,7 @@ const Setting Settings::settings_order_[] = {
   SETTING_AD_COLOR,
   SETTING_AD_VCA,
   SETTING_ENV_ASYM,
+  SETTING_ASYM_MODE,
   SETTING_ENV_JITTER,
   SETTING_PITCH_RANGE,
   SETTING_PITCH_OCTAVE,

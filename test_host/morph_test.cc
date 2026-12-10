@@ -1,10 +1,11 @@
 // Host check of the envelope morph, curves and the semitone quantizer.
 // Build: g++ -O1 -I. test_host/morph_test.cc braids/resources.cc braids/quantizer.cc
-// Run: morph_test [envelopes.csv [asym.csv]]
+// Run: morph_test [envelopes.csv [asym.csv [amod.csv]]]
 #include <cstdio>
 #include <cstdlib>
 #include "braids/envelope.h"
 #include "braids/envelope_morph.h"
+#include "braids/asym.h"
 #include "braids/quantizer.h"
 #include "braids/quantizer_scales.h"
 using namespace braids;
@@ -167,6 +168,39 @@ int main(int argc, char** argv) {
       }
       fclose(g);
     }
+  }
+  // AMOD: at ASYM 0 every mode passes the envelope through (SPLT to within
+  // its rounding), and at ASYM 15 every mode changes something. The modes'
+  // VCA and filter envelopes over two DRUM strikes go to a CSV for the
+  // envelope page's check.
+  {
+    FILE* h = argc > 3 ? fopen(argv[3], "w") : NULL;
+    if (h) fprintf(h, "mode,asym,n,env,vca,filter\n");
+    const int amounts[3] = { 0, 8, 15 };
+    for (int mode = 0; mode < ASYM_MODE_LAST; ++mode) {
+      for (int i = 0; i < 3; ++i) {
+        int asym = amounts[i];
+        ComputeEnvelopeMorph(65535 / last, &m);  // DRUM
+        Envelope e; e.Init();
+        e.UpdateMorph(m.attack, m.decay, m.attack_curve, m.decay_curve,
+                      m.attack_s, m.punch, 0);
+        AsymShaper shaper;
+        int off = 0, moved = 0;
+        for (int n = 0; n < 3200; ++n) {
+          if (n % 1600 == 0) { e.Trigger(); shaper.Trigger(); }
+          int y = e.Render();
+          uint16_t v, fl;
+          shaper.Process(y, asym, static_cast<AsymMode>(mode), &v, &fl);
+          int d = abs(v - y) > abs(fl - y) ? abs(v - y) : abs(fl - y);
+          if (d > off) off = d;
+          if (d > 2000) ++moved;
+          if (h) fprintf(h, "%d,%d,%d,%d,%d,%d\n", mode, asym, n, y, v, fl);
+        }
+        if (asym == 0) CHECK(off <= 2, "AMOD %d at ASYM 0 is off by %d", mode, off);
+        if (asym == 15) CHECK(moved > 20, "AMOD %d at ASYM 15 hardly changes anything", mode);
+      }
+    }
+    if (h) fclose(h);
   }
   // 4. Quantizer: semitone snap, exact notes, hysteresis.
   Quantizer q; q.Init(); q.Configure(scales[1]);

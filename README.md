@@ -18,7 +18,8 @@ Firmware updates are in [firmware/](firmware).
 | COLOR knob + jack | colour | a **timbre/colour path**, chosen with `PATH`, kept inside each model's bass-safe range (filter `OFF`: TIMBRE and COLOR as stock) |
 | FM jack | pitch FM | preset CV input (planned); no longer moves the pitch |
 | Menu `VCA` | envelope → VCA on/off | envelope → VCA **depth 0–15** |
-| Menu `ASYM` | (was `DRFT`, VCO drift) | the filter hears the envelope late: up to 25 ms behind the VCA, rounded in and on a gentle expansion curve ("pressure first, then the wind"); the VCA is not affected |
+| Menu `ASYM` | (was `DRFT`, VCO drift) | amount 0–15 of the `AMOD` mode (0: the envelope reaches VCA and filter unchanged) |
+| Menu `AMOD` | – | how the envelope reaches VCA and filter: `LAG` (filter up to 25 ms late, rounded, expanded: pressure first, then the wind), `SPLT` (VCA opens early and lingers, filter opens late and closes early), `WOBL` (3–9 Hz filter wobble), `SLOW` (0.1–0.8 s filter glide with a slow drift), `FLUT` (20–80 Hz flutter, a growl), `FOLD` (folded filter envelope), `STEP` (staircase, 16 to 2 steps), `INVR` (filter closes on the hit), `BALL` (VCA chops faster and faster, a bouncing ball) |
 | Menu `JITR` | – | per-strike jitter 0–15: level, timing, punch, stick bounce |
 | Menu `PATH` | – | COLOR's path through the oscillator's timbre × colour: `LINE` (timbre leads, colour follows), `MIRR` (colour leads), `SERP` (serpentine: colour rises while timbre sweeps up and down four times), `ANTI` (the other diagonal) |
 | Menu `ATT`, `DEC` | attack, decay | removed (set by FINE) |
@@ -46,7 +47,7 @@ half rate around middle C. Response curves: `tools/plot_filter.py`, checks:
 snap ("punch") at the start, a drum, a 0.7 s pluck, then rings, bowed and
 swelling notes and pads that decay for 1.3–2.7 s, and a reverse swell.
 Explore it (with jitter, ASYM, VCA depth and notes in a row) in
-`firmware/step7/envelope.html`, made by `node tools/plot_envelope.js`. `JITR` makes each strike a little
+`firmware/step8/envelope.html`, made by `node tools/plot_envelope.js`. `JITR` makes each strike a little
 different, like a hand on a drum: softer or harder, a little early or late, and
 sometimes a stick bounce right after the hit.
 

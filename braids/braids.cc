@@ -39,6 +39,7 @@
 #include "braids/drivers/system.h"
 #include "braids/envelope.h"
 #include "braids/envelope_morph.h"
+#include "braids/asym.h"
 #include "braids/param_window.h"
 #include "braids/filter.h"
 #include "braids/macro_oscillator.h"
@@ -227,20 +228,9 @@ const uint16_t bit_reduction_masks[] = {
 const uint16_t decimation_factors[] = { 24, 12, 6, 4, 3, 2, 1 };
 
 
-// ASYM: the filter hears the envelope late. You feel the pressure first,
-// then hear the wind: the VCA follows the envelope at once, the filter
-// envelope runs up to 25 ms behind it (ASYM 15) and is bent into a gentle
-// expansion, y - a/2 * y * (1 - y), so brightness swells in after the
-// loudness and falls away a little before it, like a body whose spectrum
-// answers a change of pressure with some inertia.
-// (envelope.h: EnvelopeDelay, FilterCurve.)
-EnvelopeDelay envelope_delay;
-
-uint32_t FilterEnvelope(uint32_t envelope) {
-  int32_t asym = settings.env_asym();
-  return FilterCurve(
-      envelope_delay.Process(envelope, asym * kEnvelopeDelayMax / 15), asym);
-}
+// ASYM (amount) and AMOD (mode): how the envelope reaches the VCA and the
+// filter, see asym.h.
+AsymShaper asym_shaper;
 
 // Soft clipper on the int16 scale: y = x - 4/27 x^3 (with 1.0 = full
 // scale), unity gain for small signals, reaching full scale at 1.5 times
@@ -273,7 +263,7 @@ inline uint16_t ParamWindow(uint16_t value, uint8_t lo, uint8_t hi) {
 }
 
 // VCA gain from the envelope: depth 0 = VCA off, 15 = follows the envelope
-// fully (closed between notes). ASYM no longer touches the VCA.
+// fully (closed between notes); the envelope comes through AMOD/ASYM.
 int32_t VcaGain(uint32_t envelope) {
   int32_t depth = settings.GetValue(SETTING_AD_VCA);
   if (depth == 0) {
@@ -460,7 +450,12 @@ void RenderBlock() {
       morph.attack, morph.decay, morph.attack_curve, morph.decay_curve,
       morph.attack_s, morph.punch, jitter);
   uint32_t ad_value = envelope.Render();
-  uint32_t filter_env = FilterEnvelope(ad_value);
+  uint16_t vca_env;
+  uint16_t filter_env_16;
+  asym_shaper.Process(
+      ad_value, settings.env_asym(), settings.asym_mode(),
+      &vca_env, &filter_env_16);
+  uint32_t filter_env = filter_env_16;
   
   if (ui.paques()) {
     osc.set_shape(MACRO_OSC_SHAPE_QUESTION_MARK);
@@ -552,6 +547,7 @@ void RenderBlock() {
   if (trigger_flag) {
     osc.Strike();
     envelope.Trigger();
+    asym_shaper.Trigger();
     ui.StepMarquee();
     trigger_flag = false;
   }
@@ -608,7 +604,7 @@ void RenderBlock() {
           render_buffer[i] + (sub_buffer[i] * level >> 15));
     }
   }
-  int32_t gain = VcaGain(ad_value);
+  int32_t gain = VcaGain(vca_env);
   uint16_t signature = settings.signature() * settings.signature() * 4095;
   if (signature) {
     for (size_t i = 0; i < kBlockSize; ++i) {

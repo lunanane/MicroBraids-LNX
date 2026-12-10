@@ -33,6 +33,8 @@
 
 #include "stmlib/stmlib.h"
 
+#include "braids/asym.h"
+
 namespace braids {
 
 enum MacroOscillatorShape {
@@ -163,7 +165,8 @@ enum Setting {
   SETTING_COLOR_PATH,  // likewise
   SETTING_DRIVE,  // likewise
   SETTING_SUB,  // likewise
-  SETTING_LAST_EDITABLE_SETTING = SETTING_SUB,
+  SETTING_ASYM_MODE,  // likewise
+  SETTING_LAST_EDITABLE_SETTING = SETTING_ASYM_MODE,
   
   // Not settings per-se, but used for menu display!
   SETTING_CALIBRATION,
@@ -203,11 +206,13 @@ struct SettingsData {
   int16_t parameter_cv_offset[2];
   uint16_t parameter_cv_scale[2];
   
-  // The last bytes of the marquee text hold the drive and sub level (step
-  // 6), the color path (step 5) and the envelope jitter depth (step 3), so
-  // the block keeps its size (and checksum) and the calibration survives
-  // the update. The marquee is four characters shorter (50 at most).
-  char marquee_text[51];
+  // The last bytes of the marquee text hold the ASYM mode (step 8), the
+  // drive and sub level (step 6), the color path (step 5) and the envelope
+  // jitter depth (step 3), so the block keeps its size (and checksum) and
+  // the calibration survives the update. The marquee is five characters
+  // shorter (49 at most).
+  char marquee_text[50];
+  uint8_t asym_mode;
   uint8_t drive;
   uint8_t sub;
   uint8_t color_path;
@@ -215,7 +220,7 @@ struct SettingsData {
   char magic_byte;
 };
 
-const size_t kMaxMarqueeLength = 50;
+const size_t kMaxMarqueeLength = 49;
 
 struct SettingMetadata {
   uint8_t min_value;
@@ -251,6 +256,7 @@ class Settings {
       case SETTING_COLOR_PATH: return offsetof(SettingsData, color_path);
       case SETTING_DRIVE: return offsetof(SettingsData, drive);
       case SETTING_SUB: return offsetof(SettingsData, sub);
+      case SETTING_ASYM_MODE: return offsetof(SettingsData, asym_mode);
       default: return static_cast<size_t>(setting);
     }
   }
@@ -304,6 +310,10 @@ class Settings {
 
   inline ColorPathType color_path() const {
     return static_cast<ColorPathType>(data_.color_path);
+  }
+
+  inline AsymMode asym_mode() const {
+    return static_cast<AsymMode>(data_.asym_mode);
   }
 
   inline uint8_t drive() const {

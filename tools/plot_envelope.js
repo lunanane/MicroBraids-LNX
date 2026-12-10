@@ -1,15 +1,15 @@
 // Interactive envelope explorer: FINE, JITR, ASYM, VCA depth and FLT, with
 // times in ms. The envelope runs the firmware's own integer maths (a port of
-// braids/envelope.h, including ASYM's EnvelopeDelay and FilterCurve, and of
-// envelope_morph.h and the VCA gain in braids.cc), with
+// braids/envelope.h, envelope_morph.h, asym.h (AMOD/ASYM) and the VCA gain
+// in braids.cc), with
 // the tables and states read from the source, and is checked sample for
 // sample against test_host/morph_test's output before the page is written.
 //
-//   test_host/morph_test test_host/envelopes.csv test_host/asym.csv
-//   node tools/plot_envelope.js firmware/step7/envelope.html
+//   test_host/morph_test test_host/envelopes.csv test_host/asym.csv test_host/amod.csv
+//   node tools/plot_envelope.js firmware/step8/envelope.html
 const fs = require('fs');
 
-const out = process.argv[2] || 'firmware/step7/envelope.html';
+const out = process.argv[2] || 'firmware/step8/envelope.html';
 
 // --- Tables and states from the source ------------------------------------
 function cArray(src, name) {
@@ -21,6 +21,7 @@ function cArray(src, name) {
 const resources = fs.readFileSync('braids/resources.cc', 'utf8');
 const LUT_EXPO = cArray(resources, 'lut_env_expo');
 const LUT_INC = cArray(resources, 'lut_env_portamento_increments');
+const WAV_SINE = cArray(resources, 'wav_sine');
 const morphSrc = fs.readFileSync('braids/envelope_morph.h', 'utf8');
 const KNOTS = (() => {
   const a = morphSrc.indexOf('kEnvelopeKnots[kNumEnvelopeKnots] = {');
@@ -28,7 +29,7 @@ const KNOTS = (() => {
   const rows = [...body.matchAll(/\{\s*(-?\d+),\s*(-?\d+),\s*(-?\d+),\s*(-?\d+),\s*(-?\d+),\s*(-?\d+)\s*\}/g)];
   return rows.map(r => r.slice(1).map(Number));
 })();
-if (KNOTS.length !== 9 || LUT_EXPO.length !== 257 || LUT_INC.length < 128) {
+if (KNOTS.length !== 9 || LUT_EXPO.length !== 257 || LUT_INC.length < 128 || WAV_SINE.length < 257) {
   throw new Error('unexpected table sizes');
 }
 const STATES = ['STRIKE', 'DRUM', 'PLUCK', 'RING', 'BOW', 'SWELL', 'PAD', 'BREATH', 'REVERSE'];
@@ -161,6 +162,73 @@ class EnvelopeDelay {
 function filterCurve(y, asym) {
   return y - Math.trunc(sh(y * (65535 - y), 16) * asym / 30);
 }
+const AMODES = ['LAG', 'SPLT', 'WOBL', 'SLOW', 'FLUT', 'FOLD', 'STEP', 'INVR', 'BALL'];
+class AsymShaper {
+  constructor() { this.delay = new EnvelopeDelay(); this.phase = 0; this.slow = 0; this.stepv = 0; }
+  trigger() { this.phase = 1073741824; }
+  process(y, a, mode) {
+    const lagged = this.delay.process(y, mode === 0 ? Math.trunc(a * ENV_DELAY_MAX / 15) : 0);
+    let v = y, f = y;
+    const sine = () => interp824(WAV_SINE, this.phase);
+    if (mode === 0) {
+      f = filterCurve(lagged, a);
+    } else if (mode === 1) {
+      const bend = Math.trunc(sh(y * (65535 - y), 16) * a / 30);
+      const floor = a << 8;
+      v = floor + sh(sh(y + bend, 1) * (65535 - floor), 15);
+      f = y - bend;
+    } else if (mode === 2) {
+      this.phase = u32(this.phase + 3221225 + a * 429497);
+      const s = sine(), depth = Math.trunc(y * a / 15);
+      f = y + sh(depth * sh(s * 19661, 15), 15);
+      v = y - sh(Math.trunc(depth / 10) * (32768 + s), 16);
+    } else if (mode === 3) {
+      if (a === 0) { this.slow = y * 256; }
+      else {
+        const tau = 200 + a * 200;
+        this.slow += Math.trunc((y * 256 - this.slow) / tau);
+        this.phase = u32(this.phase + 214748);
+        const s = sine(), base = sh(this.slow, 8);
+        f = base + sh(Math.trunc(base * a / 15) * sh(s, 2), 15);
+      }
+    } else if (mode === 4) {
+      this.phase = u32(this.phase + 21474836 + a * 4294967);
+      const s = sine(), depth = Math.trunc(y * a / 15);
+      f = y + sh(depth * sh(s, 1), 15);
+      v = y - sh(Math.trunc(depth / 4) * (32768 + s), 16);
+    } else if (mode === 5) {
+      let x = sh(y * (256 + a * 48), 8) & 131071;
+      f = x > 65535 ? 131071 - x : x;
+    } else if (mode === 6) {
+      if (a) {
+        const levels = 17 - a;
+        const q = sh(y * levels + 32768, 16);
+        f = Math.trunc(q * 65535 / levels);
+        this.stepv += sh(f - this.stepv, 2);
+        v = this.stepv;
+      }
+    } else if (mode === 7) {
+      f = y + Math.trunc((65535 - 2 * y) * a / 15);
+    } else if (mode === 8) {
+      const hz = sh((2 + 2 * a) * (65535 - y), 8);
+      this.phase = u32(this.phase + 2147484 + hz * 4194);
+      const gate = Math.max(-32767, Math.min(32767, sine() * 4));
+      const open = 32768 + gate, depth = a * 4369;
+      const gain = 65535 - sh(depth * sh(65535 - open, 1), 15);
+      v = y - sh(y * (65535 - gain), 16);
+    }
+    return [Math.max(0, Math.min(65535, v)), Math.max(0, Math.min(65535, f))];
+  }
+}
+// VCA and filter envelopes for one strike's values.
+function shapeStrike(values, a, mode) {
+  const sh8 = new AsymShaper();
+  for (let n = 0; n < 40; ++n) sh8.process(0, a, mode);
+  sh8.trigger();
+  const vca = [], flt = [];
+  for (const y of values) { const [v, f] = sh8.process(y, a, mode); vca.push(v); flt.push(f); }
+  return { vca, flt };
+}
 // The filter envelope for a run of envelope values, from a settled delay
 // line (40 blocks of silence first, as in morph_test).
 function filterTrack(values, asym) {
@@ -172,8 +240,8 @@ function filterTrack(values, asym) {
 `;
 
 // --- Check against the C++ envelope ---------------------------------------
-const engine = new Function('LUT_EXPO', 'LUT_INC', 'KNOTS',
-    ENGINE + '; return { morph, Envelope, vcaGain, filterTrack };')(LUT_EXPO, LUT_INC, KNOTS);
+const engine = new Function('LUT_EXPO', 'LUT_INC', 'KNOTS', 'WAV_SINE',
+    ENGINE + '; return { morph, Envelope, vcaGain, filterTrack, AsymShaper };')(LUT_EXPO, LUT_INC, KNOTS, WAV_SINE);
 {
   const rows = fs.readFileSync('test_host/envelopes.csv', 'utf8').trim().split(/\r?\n/).slice(1)
       .map(l => l.split(',').map(Number));
@@ -211,6 +279,22 @@ const engine = new Function('LUT_EXPO', 'LUT_INC', 'KNOTS',
       const want = arows.filter(r => r[0] === state && r[1] === asym);
       const flt = engine.filterTrack(want.map(r => r[3]), asym);
       want.forEach((r, i) => { ++checked; if (flt[i] !== r[4]) ++bad; });
+    }
+  }
+  // AMOD: every mode at ASYM 0, 8, 15 over two DRUM strikes (amod.csv).
+  const mrows = fs.readFileSync('test_host/amod.csv', 'utf8').trim().split(/\r?\n/).slice(1)
+      .map(l => l.split(',').map(Number));
+  for (let mode = 0; mode < 9; ++mode) {
+    for (const asym of [0, 8, 15]) {
+      const want = mrows.filter(r => r[0] === mode && r[1] === asym);
+      const sh9 = new engine.AsymShaper();
+      want.forEach(r => {
+        if (r[2] % 1600 === 0) sh9.trigger();
+        const [v, f] = sh9.process(r[3], asym, mode);
+        checked += 2;
+        if (v !== r[4]) ++bad;
+        if (f !== r[5]) ++bad;
+      });
     }
   }
   if (!checked || bad) {
@@ -264,13 +348,23 @@ svg { width: 100%; height: auto; display: block; touch-action: none; }
 </style></head>
 <body><main>
 <h1>Envelope explorer</h1>
-<p>MicroBraids-LNX step 7. The curves run the firmware's own envelope code (checked sample for sample against the module's),
+<p>MicroBraids-LNX step 8. The curves run the firmware's own envelope code (checked sample for sample against the module's),
 so what you see is what the VCA and the filter get. Hover or touch the chart for values.</p>
 
 <div class="controls">
   <label>FINE <span class="v" id="fineV"></span><input id="fine" type="range" min="0" max="1000" value="150"></label>
   <label>JITR <span class="v" id="jitV"></span><input id="jit" type="range" min="0" max="15" value="6"></label>
   <label>ASYM <span class="v" id="asymV"></span><input id="asym" type="range" min="0" max="15" value="10"></label>
+  <label>AMOD <select id="amod">
+    <option value="0" selected>LAG: filter late, pressure then wind</option>
+    <option value="1">SPLT: VCA lingers, filter closes early</option>
+    <option value="2">WOBL: filter wobble, 3-9 Hz</option>
+    <option value="3">SLOW: slow-motion filter glide</option>
+    <option value="4">FLUT: 20-80 Hz flutter, growl</option>
+    <option value="5">FOLD: folded filter envelope</option>
+    <option value="6">STEP: staircase envelope</option>
+    <option value="7">INVR: filter closes on the hit</option>
+    <option value="8">BALL: bouncing-ball chop</option></select></label>
   <label>VCA depth <span class="v" id="vcaV"></span><input id="vca" type="range" min="0" max="15" value="15"></label>
   <label>Notes <select id="rate">
     <option value="0">single strikes (6, overlaid)</option>
@@ -286,19 +380,19 @@ so what you see is what the VCA and the filter get. Hover or touch the chart for
     <span><i class="sw" style="border-color:var(--env)"></i>envelope (no jitter)</span>
     <span><i class="sw" style="border-color:var(--jit)"></i>strikes with jitter</span>
     <span><i class="sw" style="border-color:var(--vca);border-top-style:dashed"></i>VCA gain (depth)</span>
-    <span><i class="sw" style="border-color:var(--flt);border-top-style:dotted"></i>filter envelope (ASYM: late and curved)</span>
+    <span><i class="sw" style="border-color:var(--flt);border-top-style:dotted"></i>filter envelope (AMOD, ASYM)</span>
   </div>
   <div class="stats" id="stats"></div>
 </div>
 
 <div class="row">
   <div class="card">
-    <h2>Notes in a row: does the VCA close?</h2>
+    <h2>Notes in a row: VCA and filter</h2>
     <p id="trainNote"></p>
     <svg id="train" viewBox="0 0 600 220" role="img" aria-label="VCA gain over a run of notes"></svg>
   </div>
   <div class="card">
-    <h2>ASYM: pressure first, then the wind</h2>
+    <h2 id="asymTitle">ASYM close up</h2>
     <p id="asymNote"></p>
     <svg id="asymChart" viewBox="0 0 300 240" role="img" aria-label="the start of a strike: envelope and filter envelope"></svg>
   </div>
@@ -308,6 +402,7 @@ so what you see is what the VCA and the filter get. Hover or touch the chart for
 const LUT_EXPO = ${JSON.stringify(LUT_EXPO)};
 const LUT_INC = ${JSON.stringify(LUT_INC.slice(0, 128))};
 const KNOTS = ${JSON.stringify(KNOTS)};
+const WAV_SINE = ${JSON.stringify(WAV_SINE.slice(0, 257))};
 const STATES = ${JSON.stringify(STATES)};
 ${ENGINE}
 const $ = id => document.getElementById(id);
@@ -323,7 +418,7 @@ function settings() {
   const m = morph(position);
   const jitr = +$('jit').value;
   const jitter = (jitr * 4369 * m.jitter_zone) >> 8;
-  return { fine, position, m, jitr, jitter, asym: +$('asym').value, depth: +$('vca').value, rate: +$('rate').value };
+  return { fine, position, m, jitr, jitter, asym: +$('asym').value, amod: +$('amod').value, depth: +$('vca').value, rate: +$('rate').value };
 }
 
 // One strike to the end (blocks at 4 kHz).
@@ -402,8 +497,9 @@ function update() {
   for (let i = 0; i < 6; ++i) strikes.push(strike(jit));
   const longest = Math.max(env.length, ...strikes.map(v => v.length));
   const tMax = Math.max(50, longest / 4 * 1.05);
-  const vca = env.map(v => vcaGain(v, s.depth));
-  const flt = filterTrack(env, s.asym);
+  const shaped = shapeStrike(env, s.asym, s.amod);
+  const vca = shaped.vca.map(v => vcaGain(v, s.depth));
+  const flt = shaped.flt;
   const series = s.jitr ? strikes.map(v => ({ values: v, cls: 'l-jit' })) : [];
   series.push({ values: flt, cls: 'l-flt' }, { values: vca, cls: 'l-vca' }, { values: env, cls: 'l-env' });
   let peak = 0; for (let n = 1; n < env.length; ++n) if (env[n] > env[peak]) peak = n;
@@ -424,7 +520,7 @@ function update() {
     ['end', fmtMs(env.length / 4)],
     ['punch', Math.round(s.m.punch / 2.55) + '% of the level'],
     ['jitter here', s.jitr ? Math.round(s.jitter / 655.35) + '% of full' : 'off'],
-    ['filter lag (ASYM)', s.asym ? (Math.trunc(s.asym * ENV_DELAY_MAX / 15) / 4).toFixed(1) + ' ms' : 'none'],
+    ['filter lag (LAG)', s.amod === 0 && s.asym ? (Math.trunc(s.asym * ENV_DELAY_MAX / 15) / 4).toFixed(1) + ' ms' : 'none'],
   ];
   $('stats').innerHTML = stats.map(([a, b]) => '<div class="stat">' + a + '<b>' + b + '</b></div>').join('');
 
@@ -432,17 +528,20 @@ function update() {
   const rate = s.rate || 2;
   const period = Math.round(4000 / rate);
   const train = new Envelope(); train.update(s.m, s.jitter);
-  const g = [];
+  const trainShaper = new AsymShaper();
+  const g = [], gf = [];
   let minGain = 65535;
   for (let n = 0; n < 12000; ++n) {
-    if (n % period === 0) train.trigger();
-    const v = vcaGain(train.render(), s.depth);
+    if (n % period === 0) { train.trigger(); trainShaper.trigger(); }
+    const [sv, sf] = trainShaper.process(train.render(), s.asym, s.amod);
+    gf.push(sf);
+    const v = vcaGain(sv, s.depth);
     g.push(v);
     if (n >= period && n % period === period - 1) minGain = Math.min(minGain, v);
   }
   $('trainNote').textContent = rate + ' notes per second' + (s.rate ? '' : ' (pick a rate under Notes)') +
       ': the VCA falls to ' + db(minGain) + ' dB before the next note' + (s.depth ? '' : ' (VCA depth 0: always open)') + '.';
-  drawChart($('train'), 600, 220, 3000, [{ values: g, cls: 'l-vca' }]);
+  drawChart($('train'), 600, 220, 3000, [{ values: gf, cls: 'l-flt' }, { values: g, cls: 'l-vca' }]);
 
   // ASYM close up: the start of the strike, envelope against filter envelope.
   const lagMs = Math.trunc(s.asym * ENV_DELAY_MAX / 15) / 4;
@@ -450,14 +549,24 @@ function update() {
   const nZoom = Math.round(zoom * 4);
   drawChart($('asymChart'), 300, 240, zoom, [
     { values: flt.slice(0, nZoom), cls: 'l-flt' },
+    { values: vca.slice(0, nZoom), cls: 'l-vca' },
     { values: env.slice(0, nZoom), cls: 'l-env' },
   ]);
-  $('asymNote').textContent = s.asym
-      ? 'The VCA follows the envelope at once; the filter hears it ' + lagMs.toFixed(1) +
-        ' ms later, rounded in over a few ms, and opens on a gentle expansion curve, so the brightness swells in after the loudness.'
-      : 'ASYM 0: the filter follows the envelope exactly. Turn ASYM up to delay it (up to 25 ms) and curve it.';
+  const NOTES = [
+    'LAG: the VCA follows the envelope at once; the filter hears it ' + lagMs.toFixed(1) + ' ms later, rounded in, on a gentle expansion curve. Pressure first, then the wind.',
+    'SPLT: the VCA opens early and lingers, the filter opens late and closes early.',
+    'WOBL: the filter wobbles at ' + (3 + 0.4 * s.asym).toFixed(1) + ' Hz while the note sounds, with a little tremolo.',
+    'SLOW: the filter follows through a ' + Math.round((200 + s.asym * 200) / 4) + ' ms glide and drifts slowly on top.',
+    'FLUT: ' + (20 + 4 * s.asym) + ' Hz flutter on the filter and the VCA.',
+    'FOLD: the filter envelope folds back ' + ((256 + s.asym * 48) / 256).toFixed(1) + ' times: the filter opens and closes again as the note decays.',
+    'STEP: ' + (s.asym ? (17 - s.asym) + ' steps' : 'no steps') + ' on the VCA and the filter.',
+    'INVR: the filter closes on the hit and opens as the note dies.',
+    'BALL: the VCA chops faster and faster as the note decays, up to ' + (4 + 2 * s.asym) + ' Hz.',
+  ];
+  $('asymTitle').textContent = 'ASYM close up: ' + AMODES[s.amod];
+  $('asymNote').textContent = s.asym ? NOTES[s.amod] : 'ASYM 0: every mode passes the envelope through unchanged.';
 }
-for (const id of ['fine', 'jit', 'asym', 'vca', 'rate']) $(id).addEventListener('input', update);
+for (const id of ['fine', 'jit', 'asym', 'amod', 'vca', 'rate']) $(id).addEventListener('input', update);
 update();
 </script>
 </body></html>

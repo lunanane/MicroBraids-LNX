@@ -12,6 +12,7 @@ README); the `.bin` is the same firmware for an ST-Link at `0x08004000`.
 | [step5](step5) | see git log | `ubraids-step5.wav`; `ubraids-step5-profile.wav` with the load display; [overview.html](step5/overview.html) |
 | [step6](step6) | see git log | `ubraids-step6.wav`; `ubraids-step6-profile.wav` with the load display; [envelope.html](step6/envelope.html) (interactive), [overview.html](step6/overview.html) |
 | [step7](step7) | see git log | `ubraids-step7.wav`; `ubraids-step7-profile.wav` with the load display; [envelope.html](step7/envelope.html) (interactive) |
+| [step8](step8) | see git log | `ubraids-step8.wav`; `ubraids-step8-profile.wav` with the load display; [envelope.html](step8/envelope.html) (interactive, all `AMOD` modes) |
 
 **step1:** pitch always snapped to semitones; FINE = envelope morph
 ([shapes](step1/step1-envelope-morph.png)); menu `VCA` = depth 0–15, `ASYM` added,
@@ -90,3 +91,18 @@ raised floor). The oscillators' render tables moved from RAM to flash (736
 bytes), which makes room for the delay line. The menu's version entry reads
 `LNX7`. Interactive envelope with the lag: [envelope.html](step7/envelope.html).
 Not yet tested on hardware.
+
+**step8:** new menu entry `AMOD` (after `ASYM`) picks how the envelope reaches the
+VCA and the filter; `ASYM` is the amount (0 passes it through unchanged in every
+mode). `LAG` is step7's, `SPLT` step6's (kept by request), and seven new ones:
+`WOBL` (3–9 Hz filter wobble with a little tremolo), `SLOW` (the filter follows
+through a 0.1–0.8 s glide, drifting at 0.2 Hz), `FLUT` (20–80 Hz flutter on filter
+and VCA), `FOLD` (the filter envelope folded up to 3.8 times: it opens and closes
+again as the note decays), `STEP` (a staircase, 16 down to 2 steps, the VCA steps
+rounded over a millisecond), `INVR` (the filter closes on the hit and opens as the
+note dies) and `BALL` (the VCA chops at 2 Hz on the strike, faster as the note
+decays, up to 34 Hz: a bouncing ball coming to rest). All in `braids/asym.h`,
+checked by `test_host/morph_test` and matched sample for sample by the envelope
+page. The marquee is 49 characters at most. The menu's version entry reads
+`LNX8`. Interactive: [envelope.html](step8/envelope.html). Not yet tested on
+hardware.
