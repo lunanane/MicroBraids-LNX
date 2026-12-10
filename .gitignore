@@ -12,3 +12,4 @@ test_host/*.exe
 
 # Ableton analysis files
 *.asd
+test_host/*.csv

@@ -34,10 +34,17 @@
 //   a soft cubic saturator, which also bounds self-oscillation at the top
 //   of the resonance range.
 //
-// Signals run in Q23 at half scale (an int16 sample << 7), coefficients in
-// Q28. Coefficients are computed once per block and interpolated per sample,
-// so fast envelope sweeps do not step. A soft limiter on the output keeps
-// resonant peaks from clipping hard.
+// Signals run at an int16 sample << 10 (so int16 full scale is 2^25, with
+// 64x headroom for resonant states: a BP12 state at full resonance swings
+// about 30x the input). Inner loops use one 32x32 -> high-32
+// multiply per coefficient (MulHi): g and G are below 0.5, so they fit as
+// Q32 fractions; larger coefficients are Q29/Q31 and the product is shifted
+// back. The soft limiters use 32-bit integer multiplies on the 16-bit scale.
+// Coefficients are computed once per block (64-bit maths, Q28 tables) and
+// interpolated per sample, so fast envelope sweeps do not step.
+//
+// Cost on the Cortex-M3, counted from the disassembly: about 60 cycles per
+// sample for the 2-pole and 100 for the 4-pole, about half of step2's.
 
 #ifndef BRAIDS_FILTER_H_
 #define BRAIDS_FILTER_H_
@@ -62,6 +69,9 @@ enum FilterType {
 
 // Highest cutoff, in 1/128 semitones (MIDI note 128, 13.3 kHz).
 const int32_t kFilterMaxNote = 128 << 7;
+
+// Internal signal scale: an int16 sample << kFilterShift.
+const int kFilterShift = 10;
 
 class Filter {
  public:
@@ -108,8 +118,14 @@ class Filter {
   }
 
  private:
+  // Block-rate maths, Q28.
   static inline int32_t Mul(int32_t a, int32_t b) {
     return static_cast<int32_t>((static_cast<int64_t>(a) * b) >> 28);
+  }
+
+  // Sample-rate maths: the high word of a 32x32 product, one SMULL.
+  static inline int32_t MulHi(int32_t a, int32_t b) {
+    return static_cast<int32_t>((static_cast<int64_t>(a) * b) >> 32);
   }
 
   // 1 / x for x in Q28 between 1 and about 8, result Q28. A 32-bit division
@@ -120,43 +136,68 @@ class Filter {
     return static_cast<int32_t>((0xffffffffUL / d) << 12);
   }
 
-  // y = x - 4/27 x^3, flat beyond +/-1.5 (where it reaches +/-1). Q23. At
-  // the half-scale input level this bends a full-scale wave by about 4%.
-  static inline int32_t Saturate(int32_t x) {
-    const int32_t kLimit = 3 << 22;  // 1.5
-    if (x >= kLimit) {
-      return 1 << 23;
-    } else if (x <= -kLimit) {
-      return -(1 << 23);
-    }
-    int32_t x2 = static_cast<int32_t>((static_cast<int64_t>(x) * x) >> 23);
-    int32_t x3 = static_cast<int32_t>((static_cast<int64_t>(x2) * x) >> 23);
-    return x - Mul(x3, 39768741);  // 4/27 in Q28
+  // The cubic x - 4/27 x^3 needs only its correction term, 4/27 |x|^3,
+  // which is small: it is computed on a 16-bit scale (1.0 = 32768, |x| up
+  // to 1.5) with 32-bit unsigned multiplies, and subtracted from the full-
+  // precision x.
+  static inline uint32_t CubicCorrection(uint32_t a) {
+    uint32_t a2 = (a * a) >> 15;
+    uint32_t a3 = (a2 * a) >> 15;
+    return (a3 * 4855) >> 15;  // 4/27 in Q15
   }
 
-  // Back to int16 through a soft limiter: unity for normal levels (a full-
-  // scale wave loses about 1.4 dB at its tips), and resonant peaks that
-  // would go past full scale round off instead of clipping hard.
+  // y = x - 4/27 x^3, flat beyond +/-1.5 (where it reaches +/-1), with
+  // 1.0 = twice int16 full scale. At int16 full scale this bends the
+  // wave by about 4%.
+  static inline int32_t Saturate(int32_t x) {
+    const int32_t kLimit = 3 << (kFilterShift + 15);  // 1.5
+    if (x >= kLimit) {
+      return 1 << (kFilterShift + 16);
+    } else if (x <= -kLimit) {
+      return -(1 << (kFilterShift + 16));
+    }
+    if (x >= 0) {
+      return x - static_cast<int32_t>(
+          CubicCorrection(x >> (kFilterShift + 1)) << (kFilterShift + 1));
+    } else {
+      return x + static_cast<int32_t>(
+          CubicCorrection((-x) >> (kFilterShift + 1)) << (kFilterShift + 1));
+    }
+  }
+
+  // Back to int16 through a soft limiter, the same cubic with 1.0 at int16
+  // full scale: unity for normal levels (a full-scale wave loses about
+  // 1.4 dB at its tips), and resonant peaks that would go past full scale
+  // round off instead of clipping hard.
   static inline int16_t Output(int32_t x) {
-    x = Saturate(x << 1) >> 8;
-    if (x > 32767) {
+    int32_t y = x >> kFilterShift;  // int16 scale
+    if (y >= 49152) {
       return 32767;
-    } else if (x < -32768) {
+    } else if (y <= -49152) {
       return -32768;
     }
-    return x;
+    if (y >= 0) {
+      y -= CubicCorrection(y);
+      return y > 32767 ? 32767 : y;
+    } else {
+      return y + static_cast<int32_t>(CubicCorrection(-y));
+    }
   }
 
   void Process2Pole(FilterType type, int32_t g, int32_t resonance,
                     int16_t* buffer, size_t size) {
-    const int32_t r2 = lut_filter_damp[resonance] << 1;  // 2R
-    const int32_t h = Reciprocal((1 << 28) + Mul(r2, g) + Mul(g, g));
+    const int32_t r2 = lut_filter_damp[resonance] << 1;  // 2R, Q28
+    int32_t h = Reciprocal((1 << 28) + Mul(r2, g) + Mul(g, g));
+    // Per-sample coefficients: g as Q32 (g < 0.47), h as Q31 (h <= 1).
+    const int32_t g32 = g << 4;
+    const int32_t h31 = h >= (1 << 28) ? 0x7fffffff : h << 3;
     if (first_block_) {
-      g_ = g;
-      h_ = h;
+      g_ = g32;
+      h_ = h31;
     }
-    const int32_t dg = (g - g_) / static_cast<int32_t>(size);
-    const int32_t dh = (h - h_) / static_cast<int32_t>(size);
+    const int32_t dg = (g32 - g_) / static_cast<int32_t>(size);
+    const int32_t dh = (h31 - h_) / static_cast<int32_t>(size);
+    const int32_t r2_29 = r2 << 1;  // 2R as Q29 (2R <= 2)
     int32_t gi = g_;
     int32_t hi = h_;
     int32_t s1 = s_[0];
@@ -164,19 +205,21 @@ class Filter {
     for (size_t i = 0; i < size; ++i) {
       gi += dg;
       hi += dh;
-      int32_t x = Saturate(static_cast<int32_t>(buffer[i]) << 7);
-      int32_t hp = Mul(x - Mul(r2 + gi, s1) - s2, hi);
-      int32_t v1 = Mul(gi, hp);
+      int32_t x = static_cast<int32_t>(buffer[i]) << kFilterShift;
+      // (2R + g) s1, with 2R + g as Q29: r2_29 + gi / 8.
+      int32_t damp = MulHi(s1, r2_29 + (gi >> 3)) << 3;  // gi > 0
+      int32_t hp = MulHi(x - damp - s2, hi) << 1;
+      int32_t v1 = MulHi(hp, gi);
       int32_t bp = v1 + s1;
       s1 = bp + v1;
-      int32_t v2 = Mul(gi, bp);
+      int32_t v2 = MulHi(bp, gi);
       int32_t lp = v2 + s2;
       s2 = lp + v2;
       int32_t out;
       if (type == FILTER_LP12) {
         out = lp;
       } else if (type == FILTER_BP12) {
-        out = Mul(r2, bp);  // unity gain at the peak
+        out = MulHi(bp, r2_29) << 3;  // unity gain at the peak
       } else {
         out = hp;
       }
@@ -184,8 +227,8 @@ class Filter {
     }
     s_[0] = s1;
     s_[1] = s2;
-    g_ = g;
-    h_ = h;
+    g_ = g32;
+    h_ = h31;
   }
 
   void Process4Pole(int32_t g, int32_t resonance, int16_t* buffer,
@@ -197,38 +240,49 @@ class Filter {
     const int32_t inv = Reciprocal((1 << 28) + Mul(k, Mul(g2, g2)));
     // Bass compensation: input gain 1 + 0.4 k.
     const int32_t comp = (1 << 28) + Mul(k, 107374182);  // 0.4 in Q28
+    // The fourth stage's output, from the states s1..s4, is
+    //   G^4 u + (1 - G) (G^3 s1 + G^2 s2 + G s3 + s4)
+    // and the loop input u = sat((comp x - k S) / (1 + k G^4)), with S the
+    // states' part. Folded per block: u = sat(a x - b S'), where
+    //   a = comp * inv, b = k * inv * (1 - G), S' = G^3 s1 + ... + s4.
+    // a, b in Q28 (a < 3, b < 4.3), G in Q32 (G < 0.32).
+    const int32_t a = Mul(comp, inv);
+    const int32_t b = Mul(Mul(k, inv), (1 << 28) - big_g);
+    const int32_t g32 = big_g << 4;
     if (first_block_) {
-      g_ = big_g;
-      h_ = inv;
+      g_ = g32;
+      h_ = a;
+      b_ = b;
     }
-    const int32_t dg = (big_g - g_) / static_cast<int32_t>(size);
-    const int32_t dinv = (inv - h_) / static_cast<int32_t>(size);
+    const int32_t dg = (g32 - g_) / static_cast<int32_t>(size);
+    const int32_t da = (a - h_) / static_cast<int32_t>(size);
+    const int32_t db = (b - b_) / static_cast<int32_t>(size);
     int32_t gi = g_;
-    int32_t invi = h_;
+    int32_t ai = h_;
+    int32_t bi = b_;
     int32_t s1 = s_[0];
     int32_t s2 = s_[1];
     int32_t s3 = s_[2];
     int32_t s4 = s_[3];
     for (size_t i = 0; i < size; ++i) {
       gi += dg;
-      invi += dinv;
-      // Part of the fourth stage's output that comes from the states.
-      int32_t s = Mul(gi, s1) + s2;
-      s = Mul(gi, s) + s3;
-      s = Mul(gi, s) + s4;
-      s = Mul((1 << 28) - gi, s);
-      int32_t x = Mul(static_cast<int32_t>(buffer[i]) << 7, comp);
-      int32_t u = Saturate(Mul(x - Mul(k, s), invi));
-      int32_t v = Mul(u - s1, gi);
+      ai += da;
+      bi += db;
+      int32_t s = MulHi(s1, gi) + s2;
+      s = MulHi(s, gi) + s3;
+      s = MulHi(s, gi) + s4;
+      int32_t x = static_cast<int32_t>(buffer[i]) << kFilterShift;
+      int32_t u = Saturate((MulHi(x, ai) - MulHi(s, bi)) << 4);
+      int32_t v = MulHi(u - s1, gi);
       int32_t y = v + s1;
       s1 = y + v;
-      v = Mul(y - s2, gi);
+      v = MulHi(y - s2, gi);
       y = v + s2;
       s2 = y + v;
-      v = Mul(y - s3, gi);
+      v = MulHi(y - s3, gi);
       y = v + s3;
       s3 = y + v;
-      v = Mul(y - s4, gi);
+      v = MulHi(y - s4, gi);
       y = v + s4;
       s4 = y + v;
       buffer[i] = Output(y);
@@ -237,13 +291,15 @@ class Filter {
     s_[1] = s2;
     s_[2] = s3;
     s_[3] = s4;
-    g_ = big_g;
-    h_ = inv;
+    g_ = g32;
+    h_ = a;
+    b_ = b;
   }
 
   int32_t s_[4];
   int32_t g_;  // last block's coefficients, for interpolation
   int32_t h_;
+  int32_t b_;
   bool first_block_;
   FilterType type_;
 

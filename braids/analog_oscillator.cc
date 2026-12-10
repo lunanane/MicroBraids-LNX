@@ -194,8 +194,58 @@ void AnalogOscillator::RenderSquare(
   if (parameter_ > 32000) {
     parameter_ = 32000;
   }
-  
+
   int32_t next_sample = next_sample_;
+
+  // MicroBraids-LNX: fast path when nothing syncs this oscillator and it
+  // drives no other (always the case with an envelope setting active, which
+  // clears the sync buffer). Same output as the loop below, but phase and
+  // state live in registers: in the general loop the sync_out byte writes
+  // may alias the members, so they are reloaded every sample. Matters for
+  // -_x3, which runs three squares.
+  bool any_sync = sync_out != NULL;
+  for (size_t i = 0; i < size && !any_sync; ++i) {
+    any_sync = sync_in[i] != 0;
+  }
+  if (!any_sync) {
+    uint32_t phase = phase_;
+    bool high = high_;
+    const uint32_t pw = static_cast<uint32_t>(32768 - parameter_) << 16;
+    while (size--) {
+      INTERPOLATE_PHASE_INCREMENT
+      int32_t this_sample = next_sample;
+      next_sample = 0;
+      phase += phase_increment;
+      bool self_reset = phase < phase_increment;
+      while (true) {
+        if (!high) {
+          if (phase < pw) {
+            break;
+          }
+          uint32_t t = (phase - pw) / (phase_increment >> 16);
+          this_sample += ThisBlepSample(t);
+          next_sample += NextBlepSample(t);
+          high = true;
+        }
+        if (!self_reset) {
+          break;
+        }
+        self_reset = false;
+        uint32_t t = phase / (phase_increment >> 16);
+        this_sample -= ThisBlepSample(t);
+        next_sample -= NextBlepSample(t);
+        high = false;
+      }
+      next_sample += phase < pw ? 0 : 32767;
+      *buffer++ = (this_sample - 16384) << 1;
+    }
+    phase_ = phase;
+    high_ = high;
+    next_sample_ = next_sample;
+    END_INTERPOLATE_PHASE_INCREMENT
+    return;
+  }
+
   while (size--) {
     bool sync_reset = false;
     bool self_reset = false;

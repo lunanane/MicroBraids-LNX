@@ -29,6 +29,8 @@
 #ifndef BRAIDS_SETTINGS_H_
 #define BRAIDS_SETTINGS_H_
 
+#include <cstddef>
+
 #include "stmlib/stmlib.h"
 
 namespace braids {
@@ -147,7 +149,8 @@ enum Setting {
   SETTING_AD_COLOR,
   SETTING_AD_VCA,
   SETTING_QUANTIZER_ROOT,
-  SETTING_LAST_EDITABLE_SETTING = SETTING_QUANTIZER_ROOT,
+  SETTING_ENV_JITTER,  // stored in its own byte, see SettingsData
+  SETTING_LAST_EDITABLE_SETTING = SETTING_ENV_JITTER,
   
   // Not settings per-se, but used for menu display!
   SETTING_CALIBRATION,
@@ -186,9 +189,15 @@ struct SettingsData {
   int16_t parameter_cv_offset[2];
   uint16_t parameter_cv_scale[2];
   
-  char marquee_text[55];
+  // The last byte of the marquee text holds the envelope jitter depth, so
+  // the block keeps its size (and checksum) and the calibration survives
+  // the update. The marquee is one character shorter (53 at most).
+  char marquee_text[54];
+  uint8_t env_jitter;
   char magic_byte;
 };
+
+const size_t kMaxMarqueeLength = 53;
 
 struct SettingMetadata {
   uint8_t min_value;
@@ -215,15 +224,23 @@ class Settings {
   void Save();
   void Reset();
   
+  // Each editable setting is one byte of SettingsData, at the offset of its
+  // index, except the jitter depth which lives at the end of the block.
+  static size_t Offset(Setting setting) {
+    return setting == SETTING_ENV_JITTER
+        ? offsetof(SettingsData, env_jitter)
+        : static_cast<size_t>(setting);
+  }
+
   void SetValue(Setting setting, uint8_t value) {
     uint8_t* data = static_cast<uint8_t*>(static_cast<void*>(&data_));
-    data[setting] = value;
+    data[Offset(setting)] = value;
   }
   
   uint8_t GetValue(Setting setting) const {
     const uint8_t* data = static_cast<const uint8_t*>(
         static_cast<const void*>(&data_));
-    return data[setting];
+    return data[Offset(setting)];
   }
   
   inline MacroOscillatorShape shape() const {
@@ -244,6 +261,10 @@ class Settings {
 
   inline uint8_t env_asym() const {
     return data_.env_asym;
+  }
+
+  inline uint8_t env_jitter() const {
+    return data_.env_jitter;
   }
 
   inline uint8_t signature() const {

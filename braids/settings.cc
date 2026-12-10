@@ -71,7 +71,11 @@ const SettingsData kInitSettings = {
   { 0, 0 },
   { 32768, 32768 },
   "GREETINGS FROM MUTABLE INSTRUMENTS *EDIT ME*",
+  6,  // Envelope jitter depth
 };
+
+// The stored block must keep its size: see SettingsData.
+typedef char SettingsDataSizeCheck[sizeof(SettingsData) == 96 ? 1 : -1];
 
 Storage<0x8020000, 4> storage;
 
@@ -79,6 +83,9 @@ void Settings::Init() {
   if (!storage.ParsimoniousLoad(&data_, &version_token_)) {
     Reset();
   }
+  // Older firmware allowed a 54-character marquee, whose terminator is now
+  // the jitter byte.
+  data_.marquee_text[kMaxMarqueeLength] = '\0';
   // A value out of range (a byte that meant something else in an older
   // firmware) is clipped into range instead of triggering a full reset,
   // which would also throw away the calibration.
@@ -334,10 +341,11 @@ const SettingMetadata Settings::metadata_[] = {
   { 0, 15, "\x8F""COL", zero_to_fifteen_values },
   { 0, 15, "\x8F""VCA", zero_to_fifteen_values },
   { 0, 11, "ROOT", note_values },
+  { 0, 15, "JITR", zero_to_fifteen_values },
   { 0, 0, "CAL.", NULL },
   { 0, 0, "    ", NULL },  // Placeholder for CV tester
   { 0, 0, "    ", NULL },  // Placeholder for marquee
-  { 0, 0, "LNX2", NULL },  // Version string: MicroBraids-LNX step 2
+  { 0, 0, "LNX4", NULL },  // Version string: MicroBraids-LNX step 4
 };
 
 /* static */
@@ -356,6 +364,7 @@ const Setting Settings::settings_order_[] = {
   SETTING_AD_COLOR,
   SETTING_AD_VCA,
   SETTING_ENV_ASYM,
+  SETTING_ENV_JITTER,
   SETTING_PITCH_RANGE,
   SETTING_PITCH_OCTAVE,
   SETTING_QUANTIZER_SCALE,

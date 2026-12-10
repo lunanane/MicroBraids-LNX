@@ -92,12 +92,22 @@ class Ui {
         settings.paques();
   }
   
-  // Overrides oscillator shape display when in meta mode.
+  // A short readout on the main screen (envelope shape, filter cutoff,
+  // note), shown for a moment after the control behind it moves. Any
+  // encoder action brings the shape name back at once.
+  void ShowInfo(const char* text);
+
 #ifdef PROFILE_LOAD
-  // Peak render load of the current shape, in percent of the block budget.
-  inline void set_load(uint8_t load) { load_ = load; }
+  // Render load of the current shape, in percent of the block budget
+  // (average over 1/4 s, the highest since the shape was selected), and
+  // whether the audio ran dry (a dropout) since then.
+  inline void set_load(uint8_t load, bool dropout) {
+    load_ = load;
+    dropout_ = dropout;
+  }
 #endif  // PROFILE_LOAD
 
+  // Overrides oscillator shape display when in meta mode.
   inline void set_meta_shape(MacroOscillatorShape shape) {
     meta_shape_ = shape;
   }
@@ -134,8 +144,13 @@ class Ui {
   bool blink_;
   
   MacroOscillatorShape meta_shape_;
+  char info_text_[kDisplayWidth + 1];
+  uint32_t info_time_;
+  bool info_active_;
+
 #ifdef PROFILE_LOAD
   uint8_t load_;
+  bool dropout_;
   // Time of the last encoder event. The event queue's own idle time cannot
   // be used: every display refresh touches it.
   uint32_t last_input_time_;

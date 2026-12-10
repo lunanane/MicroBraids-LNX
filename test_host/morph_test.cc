@@ -1,5 +1,6 @@
 // Host check of the envelope morph, curves and the semitone quantizer.
-// Build: g++ -O1 -I.. -I. test_host/morph_test.cc braids/resources.cc braids/quantizer.cc
+// Build: g++ -O1 -I. test_host/morph_test.cc braids/resources.cc braids/quantizer.cc
+// Run: morph_test [envelopes.csv]
 #include <cstdio>
 #include <cstdlib>
 #include "braids/envelope.h"
@@ -12,46 +13,103 @@ static int failures = 0;
 #define CHECK(c, ...) do { if (!(c)) { ++failures; printf("FAIL %s:%d ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
 int main(int argc, char** argv) {
-  // 2. Morph knots: position 0 and 65535 hit the corner knots, continuity.
+  // 2. Morph knots: position 0 and 65535 hit the end knots, continuity.
   EnvelopeMorph m, prev;
+  const int last = kNumEnvelopeKnots - 1;
   ComputeEnvelopeMorph(0, &m);
   CHECK(m.attack == kEnvelopeKnots[0].attack << 8 && m.decay == kEnvelopeKnots[0].decay << 8, "pos 0");
   ComputeEnvelopeMorph(65535, &m);
-  CHECK(abs(m.attack - (kEnvelopeKnots[6].attack << 8)) < 300 && abs(m.decay - (kEnvelopeKnots[6].decay << 8)) < 300,
+  CHECK(abs(m.attack - (kEnvelopeKnots[last].attack << 8)) < 300 &&
+        abs(m.decay - (kEnvelopeKnots[last].decay << 8)) < 300,
         "pos max a=%d d=%d", m.attack, m.decay);
   ComputeEnvelopeMorph(0, &prev);
   for (int pos = 16; pos < 65536; pos += 16) {
     ComputeEnvelopeMorph(pos, &m);
     CHECK(abs(m.attack - prev.attack) < 64 && abs(m.decay - prev.decay) < 64 &&
-          abs(m.attack_curve - prev.attack_curve) <= 2 && abs(m.decay_curve - prev.decay_curve) <= 2,
+          abs(m.attack_curve - prev.attack_curve) <= 2 && abs(m.decay_curve - prev.decay_curve) <= 2 &&
+          abs(m.punch - prev.punch) <= 2 && abs(m.attack_s - prev.attack_s) <= 2,
           "jump at %d", pos);
     CHECK(m.attack >= 0 && m.attack <= 127 << 8 && m.decay >= 0 && m.decay <= 127 << 8, "range at %d", pos);
+    CHECK(m.jitter_zone >= 85, "jitter zone at %d", pos);
     prev = m;
   }
-  // 3. Render envelopes at 7 knob positions to CSV (4 kHz block rate) and
-  //    check each one rises to near full and falls to 0, monotonic per segment.
+  // Limits of the step3 set: decay never shorter than
+  // index 36 (50 ms, only for REVERSE's cut-off), attack never above 84 (1 s).
+  for (int k = 0; k < kNumEnvelopeKnots; ++k) {
+    CHECK(kEnvelopeKnots[k].attack <= 84, "knot %d attack too long", k);
+    CHECK(kEnvelopeKnots[k].decay >= 36, "knot %d decay too short", k);
+  }
+  // 3. Render envelopes along the knob to CSV (4 kHz block rate): each rises
+  //    to its level and falls to 0, monotonic per segment, without jitter.
   FILE* f = argc > 1 ? fopen(argv[1], "w") : NULL;
-  for (int k = 0; k <= 12; ++k) {
-    uint16_t pos = k * 65535 / 12;
+  if (f) fprintf(f, "knob,jitter,strike,t,env\n");
+  const int kSteps = 16;
+  for (int k = 0; k <= kSteps; ++k) {
+    uint16_t pos = k * 65535 / kSteps;
     ComputeEnvelopeMorph(pos, &m);
     Envelope e; e.Init();
-    e.UpdateMorph(m.attack, m.decay, m.attack_curve, m.decay_curve);
-    e.Trigger(ENV_SEGMENT_ATTACK);
-    int peak = 0, last = 0, n = 0; bool rising = true; bool mono = true;
+    e.UpdateMorph(m.attack, m.decay, m.attack_curve, m.decay_curve,
+                  m.attack_s, m.punch, 0);
+    e.Trigger();
+    int peak = 0, lastv = 0, n = 0; bool rising = true; bool mono = true;
+    int t_peak = 0;
     for (n = 0; n < 4000 * 16; ++n) {
       int v = e.Render();
-      if (f && n % 8 == 0) fprintf(f, "%d,%f,%d\n", k, n / 4000.0, v);
-      if (rising && v < last) rising = false;
-      if (!rising && v > last) mono = false;
-      if (v > peak) peak = v;
-      last = v;
+      if (f && n % 8 == 0) fprintf(f, "%d,0,0,%f,%d\n", k, n / 4000.0, v);
+      if (rising && v < lastv) rising = false;
+      if (!rising && v > lastv) mono = false;
+      if (v > peak) { peak = v; t_peak = n; }
+      // Preview (the display plot) follows the real envelope.
+      if (n > 0 && n % 97 == 0) {
+        int pv = e.Preview(n);
+        CHECK(abs(pv - v) < 1500, "k=%d preview %d vs %d at %d", k, pv, v, n);
+      }
+      lastv = v;
       if (e.segment() == ENV_SEGMENT_DEAD) break;
     }
     CHECK(peak > 65000, "k=%d peak %d", k, peak);
     CHECK(mono, "k=%d not monotonic", k);
     CHECK(e.segment() == ENV_SEGMENT_DEAD, "k=%d never finished", k);
-    printf("knob %5.2f: A=%5.1f D=%5.1f curves %+3d/%+3d  total %.3f s\n",
-           pos / 65535.0, m.attack / 256.0, m.decay / 256.0, m.attack_curve, m.decay_curve, n / 4000.0);
+    printf("knob %5.2f: A=%5.1f D=%5.1f curves %+3d/%+3d S %2d punch %3d  peak at %.3f s, total %.3f s\n",
+           pos / 65535.0, m.attack / 256.0, m.decay / 256.0, m.attack_curve, m.decay_curve,
+           m.attack_s, m.punch, t_peak / 4000.0, n / 4000.0);
+  }
+  // Jitter: strikes differ, stay bounded, and always finish.
+  for (int k = 0; k < kNumEnvelopeKnots; ++k) {
+    ComputeEnvelopeMorph(k * 65535 / last, &m);
+    Envelope e; e.Init();
+    e.UpdateMorph(m.attack, m.decay, m.attack_curve, m.decay_curve,
+                  m.attack_s, m.punch, 65535);
+    int min_peak = 65535, max_peak = 0;
+    for (int strike = 0; strike < 40; ++strike) {
+      e.Trigger();
+      int peak = 0, n;
+      for (n = 0; n < 4000 * 16; ++n) {
+        int v = e.Render();
+        if (f && strike < 6 && n % 8 == 0)
+          fprintf(f, "%d,1,%d,%f,%d\n", k * kSteps / last, strike, n / 4000.0, v);
+        if (v > peak) peak = v;
+        if (e.segment() == ENV_SEGMENT_DEAD) break;
+      }
+      CHECK(e.segment() == ENV_SEGMENT_DEAD, "jitter k=%d never finished", k);
+      if (peak < min_peak) min_peak = peak;
+      if (peak > max_peak) max_peak = peak;
+    }
+    CHECK(min_peak > 65535 * 6 / 10, "jitter k=%d level dips to %d", k, min_peak);
+    CHECK(max_peak - min_peak > 4000, "jitter k=%d does not vary (%d..%d)", k, min_peak, max_peak);
+  }
+  // Retrigger mid-decay starts from the current level: no jump (checked
+  // where the attack is long enough for a jump to mean a click).
+  {
+    ComputeEnvelopeMorph(36000, &m);  // BOW: a 30 ms attack
+    Envelope e; e.Init();
+    e.UpdateMorph(m.attack, m.decay, m.attack_curve, m.decay_curve, m.attack_s, m.punch, 0);
+    e.Trigger();
+    int v = 0;
+    for (int n = 0; n < 2000; ++n) v = e.Render();
+    e.Trigger();
+    int w = e.Render();
+    CHECK(w >= v && w - v < 20000, "retrigger jumps from %d to %d", v, w);
   }
   if (f) fclose(f);
   // 4. Quantizer: semitone snap, exact notes, hysteresis.

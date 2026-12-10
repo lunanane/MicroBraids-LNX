@@ -13,12 +13,13 @@ Firmware updates are in [firmware/](firmware).
 | Control | Stock Braids | MicroBraids-LNX |
 |---|---|---|
 | V/OCT + COARSE | pitch | pitch, **always snapped to semitones** |
-| FINE | fine tune | **envelope morph**: click → ringing pluck → pad → reverse swell |
+| FINE | fine tune | **envelope morph**: strike → drum → pluck → ring → bow → swell → pad → breath → reverse |
 | TIMBRE knob + jack | timbre | **filter cutoff**, 20 Hz – 13 kHz (the small knob next to it is the jack's attenuverter, as before) |
 | COLOR knob + jack | colour | one **timbre/colour path**: timbre leads, colour follows (filter `OFF`: TIMBRE and COLOR as stock) |
 | FM jack | pitch FM | preset CV input (planned); no longer moves the pitch |
 | Menu `VCA` | envelope → VCA on/off | envelope → VCA **depth 0–15** |
-| Menu `ASYM` | (was `DRFT`, VCO drift) | envelope asymmetry on the VCA: floor offset + curve bend |
+| Menu `ASYM` | (was `DRFT`, VCO drift) | pulls VCA and filter envelopes apart: VCA opens early and lingers (gently, so `VCA` depth still counts), filter opens late and closes early |
+| Menu `JITR` | – | per-strike jitter 0–15: level, timing, punch, stick bounce |
 | Menu `ATT`, `DEC` | attack, decay | removed (set by FINE) |
 | Menu `FILT` | – | filter type: `LP12`, `LP24`, `BP12`, `HP12`, `OFF` |
 | Menu `RESO` | – | filter resonance 0–15 (`LP24` self-oscillates at 15) |
@@ -37,6 +38,17 @@ self-oscillates in tune at `RESO` 15. The cutoff follows the played note at
 half rate around middle C. Response curves: `tools/plot_filter.py`, checks:
 `test_host/filter_test.cc`.
 
+**The envelope** (FINE) runs through nine states, all playable and snappy:
+from a 0.15 s strike with a little snap ("punch") at the start, through plucks
+and rings, to swells of at most 0.75 s; nothing lasts longer than about 1.3 s,
+so with `VCA` up the envelope closes between notes. `JITR` makes each strike a little
+different, like a hand on a drum: softer or harder, a little early or late, and
+sometimes a stick bounce right after the hit.
+
+**The display** shows, for a moment, what you are turning: the envelope as a tiny
+line plot (FINE), the cutoff in Hz (TIMBRE), or the note being played (V/OCT +
+COARSE). Turning the encoder brings the model name back at once.
+
 Planned: up to 127 presets recalled by the CV on the FM jack.
 
 ## Installing (audio update)
@@ -48,8 +60,9 @@ Planned: up to 127 presets recalled by the CV on the FM jack.
 4. When it finishes, press the encoder.
 
 The `-profile` builds show the CPU load of the current model: pick a model,
-leave the encoder alone for 1.5 s, and the display shows `L xx` (percent of the
-time available per audio block).
+leave the encoder alone for 1.5 s, and the display shows `L xx` (average percent
+of the time available per audio block). `!xx` means the audio has dropped out
+(a click) since the model was selected.
 
 ## Building
 
@@ -58,10 +71,11 @@ tools/ubraids_build.sh <name> [-DPROFILE_LOAD]
 ```
 
 Needs `arm-none-eabi-gcc` (tested with 10.3-2021.10; set `TOOLCHAIN_PATH`) and
-Python 2.7 with numpy for the audio encoder. Writes
+Node.js for the audio encoder (`tools/qpsk_encode.js`). Writes
 `../microBraids-builds/ubraids-<name>.{bin,wav}`. Host checks for the envelope
 and the quantizer: `test_host/morph_test.cc`; for the filter:
 `test_host/filter_test.cc` (coefficient tables come from `tools/filter_tables.py`).
+Overview plots: `node tools/plot_overview.js` after running both tests.
 
 Only the `braids/` firmware is changed. This repository keeps just what the build
 needs (`braids/`, plus the `stmlib` and `stm_audio_bootloader` submodules); the

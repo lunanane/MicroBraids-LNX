@@ -4,10 +4,12 @@
 #   tools/ubraids_build.sh profile-load -DPROFILE_LOAD
 # Output: ../microBraids-builds/ubraids-<name>.{bin,wav}, copied to the
 # OneDrive library and to firmware/<version>/ in this repo (version = name
-# without "-profile"), then committed and pushed to GitHub (remote lnx).
+# without "-profile"), then committed and pushed to GitHub (remote lnx if it
+# exists, else origin).
 # The firmware source must be committed first, so every pushed .wav names the
 # exact commit it was built from. NO_PUSH=1 skips the commit and push.
-# Needs: arm-none-eabi-gcc 10.3 (TOOLCHAIN_PATH), Python 2.7 with numpy (py -2.7).
+# Needs: arm-none-eabi-gcc 10.3 (TOOLCHAIN_PATH) and Node.js (tools/qpsk_encode.js,
+# a port of stm_audio_bootloader/qpsk/encoder.py: same signal to +-1 LSB).
 set -e
 cd "$(dirname "$0")/.."
 NAME=${1:?name}; shift
@@ -24,7 +26,7 @@ make -f braids/makefile TOOLCHAIN_PATH="$TP" PROJECT_CONFIGURATION="-Wno-error $
   || { tail -20 "$OUT/ubraids-$NAME.build.log"; exit 1; }
 "$TP/bin/arm-none-eabi-objcopy" -O binary build/braids/braids.elf "$OUT/ubraids-$NAME.bin"
 "$TP/bin/arm-none-eabi-size" build/braids/braids.elf
-PYTHONPATH=. py -2.7 stm_audio_bootloader/qpsk/encoder.py -s 48000 -b 12000 -c 6000 -p 256 \
+node tools/qpsk_encode.js -s 48000 -b 12000 -c 6000 -p 256 \
   -o "$OUT/ubraids-$NAME.wav" "$OUT/ubraids-$NAME.bin"
 ls -la "$OUT/ubraids-$NAME".*
 # Copy the update file to the OneDrive eurorack library (skip if absent).
@@ -44,7 +46,9 @@ if [ -z "$NO_PUSH" ]; then
     echo "firmware/$VERSION/ubraids-$NAME: unchanged, nothing to push"
   else
     git commit -q -m "firmware/$VERSION: ubraids-$NAME built from $SOURCE"
-    git push -q lnx HEAD:main
+    REMOTE=lnx
+    git remote get-url lnx > /dev/null 2>&1 || REMOTE=origin
+    git push -q "$REMOTE" HEAD:main
     echo "pushed firmware/$VERSION/ubraids-$NAME.{wav,bin} (source $SOURCE)"
   fi
 fi

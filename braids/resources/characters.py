@@ -187,6 +187,19 @@ characters = {
   '\x9E': 'efa',
   '\x9F': 'fab',
   '\xA0': 'abcdefghjklmnp',
+
+  # Line plot (envelope on the display): one step of a curve from a height
+  # at the left edge to a height at the right edge, heights 0 (bottom),
+  # 1 (middle), 2 (top). Code 0xA1 + 3 * left + right.
+  '\xA1': 'd',
+  '\xA2': 'nk',
+  '\xA3': 'nj',
+  '\xA4': 'pl',
+  '\xA5': 'pk',
+  '\xA6': 'pj',
+  '\xA7': 'gl',
+  '\xA8': 'gk',
+  '\xA9': 'a',
   '\xFF': 'abcdefghjklmnp',
   
   'null': 'null'

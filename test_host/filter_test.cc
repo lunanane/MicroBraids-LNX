@@ -8,6 +8,7 @@
 #include <cstring>
 
 #include "braids/filter.h"
+#include "test_host/filter_reference.h"
 
 using namespace braids;
 
@@ -176,6 +177,55 @@ int main() {
     }
   }
 
+
+  // The step3 filter against step2's (test_host/filter_reference.h): saws
+  // and squares at many pitches, every type, resonance and cutoff, with a
+  // slow cutoff sweep. The difference (step2 had a soft saturator on the
+  // 2-pole input, which step3 drops) must stay well below the signal.
+  {
+    double worst = -200;
+    const char* worst_at = "";
+    static char worst_buf[64];
+    for (int t = 0; t < 4; ++t) {
+      for (int res = 0; res <= 15; res += 3) {
+        for (int note = 30; note <= 120; note += 15) {
+          for (int wave = 0; wave < 2; ++wave) {
+            Filter f; f.Init();
+            braids_ref::Filter r; r.Init();
+            int16_t a[kBlock], b[kBlock];
+            double phase = 0, err = 0, sig = 0;
+            for (int blk = 0; blk < 2000; ++blk) {
+              for (size_t i = 0; i < kBlock; ++i) {
+                phase += 110.0 / kFs;
+                if (phase >= 1) phase -= 1;
+                int16_t s = wave ? (phase < 0.5 ? 24000 : -24000)
+                                 : (int16_t)(48000 * phase - 24000);
+                a[i] = b[i] = s;
+              }
+              int32_t n = (note << 7) + (int32_t)(600 * sin(blk * 0.01));
+              f.Process((FilterType)t, n, res, a, kBlock);
+              r.Process((FilterType)t, n, res, b, kBlock);
+              if (blk > 200) for (size_t i = 0; i < kBlock; ++i) {
+                double d = (double)a[i] - b[i];
+                err += d * d;
+                sig += (double)b[i] * b[i];
+              }
+            }
+            double db = 10 * log10((err + 1) / (sig + 1));
+            if (db > worst) {
+              worst = db;
+              snprintf(worst_buf, sizeof(worst_buf), "%s res %d note %d %s",
+                       names[t], res, note, wave ? "square" : "saw");
+              worst_at = worst_buf;
+            }
+          }
+        }
+      }
+    }
+    printf("step3 vs step2 filter: largest difference %.1f dB below the "
+           "signal (%s)\n", -worst, worst_at);
+    CHECK(worst < -30, "step3 filter matches step2");
+  }
   printf(failures ? "%d FAILURES\n" : "all filter checks pass\n", failures);
   return failures ? 1 : 0;
 }

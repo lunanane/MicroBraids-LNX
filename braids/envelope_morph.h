@@ -1,4 +1,4 @@
-// Copyright 2026 uBraids mod.
+// Copyright 2026 MicroBraids-LNX contributors.
 //
 // Permission is hereby granted, free of charge, to any person obtaining a copy
 // of this software and associated documentation files (the "Software"), to deal
@@ -18,25 +18,37 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 // THE SOFTWARE.
 //
-// See http://creativecommons.org/licenses/MIT/ for more information.
-//
 // -----------------------------------------------------------------------------
 //
-// One knob (FINE) morphs the AD envelope along a path through four corners:
+// One knob (FINE) morphs the envelope through nine states, from a struck
+// membrane to a reverse swell:
 //
-//   short attack / short decay   (click, pluck)
-//   short attack / long decay    (ringing pluck)
-//   long attack  / long decay    (pad swell)
-//   long attack  / short decay   (reverse swell that cuts off)
+//   STRIKE  membrane hit: instant attack, a quick snap (punch), 0.15 s
+//   DRUM    hand drum / tom: a quarter second
+//   PLUCK   plucked string, 0.4 s
+//   RING    a struck bar, 0.8 s
+//   BOW     bowed onset: a 25 ms S-shaped attack, 0.7 s decay
+//   SWELL   0.1 s swell
+//   PAD     quarter-second fade-in, one-second release
+//   BREATH  a breath in and out, half a second each
+//   REVERSE a 0.75 s swell that is cut off
 //
-// Between the corners sit "detour" knots where the segment curves are bent
-// differently from both neighbours, so the sweep passes through shapes a
-// straight line between the corners would never reach.
+// Step3's first version kept to step2's 20%..60% (decays 0.7..3 s): on the
+// module that was lush but slow, and between notes the envelope hardly
+// closed, so the VCA depth made little difference. This set is snappier:
+// everything is over within about 1.3 s. The punch only takes a quarter of
+// the level at most, so the body stays loud.
+//
+// Jitter (menu JITR) varies every strike: level, attack and decay times,
+// punch, and a "stick bounce" dip at the attack/decay border. It is
+// strongest just before the knob reaches the next state.
 //
 // Times are indices into lut_env_portamento_increments (0 = fastest, 127 =
-// slowest; at the 4 kHz block rate, 0 is under a millisecond and 127 about
-// six seconds). Curves: +64 exponential (fast start), 0 linear, -64 slow
-// start with a fast finish.
+// slowest; at the 4 kHz block rate: 0 is 0.8 ms, 24 is 17 ms, 48 is 0.12 s,
+// 72 is 0.54 s, 84 is 1 s, 100 is 2.1 s, 127 about 6 s). Curves: +64
+// exponential (fast start), 0 linear, -64 slow start with a fast finish.
+// S: blend towards an S-curve (slow start, soft landing), 0..64. Punch: part
+// of the level lost in a fast first drop of the decay, 0..255.
 
 #ifndef BRAIDS_ENVELOPE_MORPH_H_
 #define BRAIDS_ENVELOPE_MORPH_H_
@@ -50,30 +62,32 @@ struct EnvelopeKnot {
   uint8_t decay;
   int8_t attack_curve;
   int8_t decay_curve;
+  uint8_t attack_s;
+  uint8_t punch;
 };
 
-const int kNumEnvelopeKnots = 7;
+const int kNumEnvelopeKnots = 9;
 
 const EnvelopeKnot kEnvelopeKnots[kNumEnvelopeKnots] = {
-  // Corner: short / short. Snappy rise, exponential drop: a click or pluck.
-  { 0, 24, 64, 64 },
-  // Detour: the decay stretches while its tail stays exponential, the attack
-  // softens a little: plucked string.
-  { 6, 70, 40, 64 },
-  // Corner: short / long. Decay half linear: a ringing pluck that sustains
-  // audibly before fading.
-  { 10, 104, 16, 24 },
-  // Detour: the attack lengthens with a slow start (bowed swell), the decay
-  // goes linear: a breath.
-  { 62, 108, -40, 0 },
-  // Corner: long / long. Both RC-like: a pad.
-  { 98, 110, 48, 48 },
-  // Detour: the decay shortens but holds before it drops (slow start), the
-  // attack swells late: a tide.
-  { 104, 66, -24, -32 },
-  // Corner: long / short. A late-rushing swell that is cut off: reverse
-  // cymbal.
-  { 100, 22, -64, 64 },
+  // STRIKE: instant attack; the decay loses a quarter of the level in its
+  // first ~20 ms (the snap), the rest is gone in 0.15 s.
+  { 0, 50, 64, 64, 0, 64 },
+  // DRUM: a quarter second, a little less snap.
+  { 2, 58, 64, 56, 0, 56 },
+  // PLUCK: 0.4 s, the tail a little straighter.
+  { 4, 66, 56, 48, 0, 32 },
+  // RING: 0.8 s, a struck bar.
+  { 6, 80, 48, 32, 0, 16 },
+  // BOW: a 25 ms S-curve attack, 0.7 s decay.
+  { 30, 76, 8, 24, 40, 0 },
+  // SWELL: 0.1 s in, half a second out.
+  { 46, 72, -8, 40, 56, 0 },
+  // PAD: a quarter second in, a second out, RC-like at both ends.
+  { 60, 84, 24, 48, 32, 0 },
+  // BREATH: in and out in about half a second each, both soft.
+  { 70, 68, -8, 16, 64, 0 },
+  // REVERSE: a late-rushing 0.75 s swell, cut off in 50 ms.
+  { 78, 36, -56, 64, 0, 0 },
 };
 
 struct EnvelopeMorph {
@@ -81,6 +95,10 @@ struct EnvelopeMorph {
   int32_t decay;  // 8.8 index
   int8_t attack_curve;
   int8_t decay_curve;
+  uint8_t attack_s;
+  uint8_t punch;
+  uint8_t jitter_zone;  // 0..255: how much of the JITR depth applies here
+  uint8_t state;  // nearest state, 0..kNumEnvelopeKnots - 1
 };
 
 // position: 0..65535 along the path.
@@ -100,6 +118,17 @@ inline void ComputeEnvelopeMorph(uint16_t position, EnvelopeMorph* out) {
       (((b.attack_curve - a.attack_curve) * frac) >> 8);
   out->decay_curve = a.decay_curve +
       (((b.decay_curve - a.decay_curve) * frac) >> 8);
+  out->attack_s = a.attack_s + (((b.attack_s - a.attack_s) * frac) >> 8);
+  out->punch = a.punch + (((b.punch - a.punch) * frac) >> 8);
+  // Jitter zone: half the depth everywhere, all of it shortly before the
+  // next state (rising over the first 3/4 of the way, falling over the
+  // last 1/4).
+  int32_t bump = frac < 192 ? frac * 255 / 192 : (256 - frac) * 255 / 64;
+  if (bump > 255) {
+    bump = 255;
+  }
+  out->jitter_zone = 128 + (bump * 127 >> 8);
+  out->state = index + (frac >= 128 ? 1 : 0);
 }
 
 }  // namespace braids

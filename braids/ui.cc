@@ -37,6 +37,7 @@ namespace braids {
 using namespace stmlib;
 
 const uint32_t kEncoderLongPressTime = 800;
+const uint32_t kInfoDisplayTime = 1200;
 
 void Ui::Init() {
   encoder_.Init();
@@ -47,6 +48,16 @@ void Ui::Init() {
   mode_ = MODE_SPLASH;
   setting_ = SETTING_OSCILLATOR_SHAPE;
   setting_index_ = 0;
+  info_active_ = false;
+}
+
+void Ui::ShowInfo(const char* text) {
+  for (uint8_t i = 0; i < kDisplayWidth; ++i) {
+    info_text_[i] = text[i];
+  }
+  info_text_[kDisplayWidth] = '\0';
+  info_time_ = system_clock.milliseconds();
+  info_active_ = true;
 }
 
 void Ui::Poll() {
@@ -99,12 +110,24 @@ void Ui::RefreshDisplay() {
             settings.meta_modulation()) {
           value = meta_shape_;
         }
+        if (setting_ == SETTING_OSCILLATOR_SHAPE && info_active_) {
+          if (system_clock.milliseconds() - info_time_ < kInfoDisplayTime) {
+            display_.Print(info_text_);
+            break;
+          }
+          info_active_ = false;
+        }
 #ifdef PROFILE_LOAD
         // Profiling build: once the shape has been left alone for a moment,
-        // show its peak render load instead of its name ("L 73", "L100").
+        // show its render load instead of its name ("L 73", "L100"); "!"
+        // instead of "L" if the audio has run dry since the shape was
+        // selected.
         if (setting_ == SETTING_OSCILLATOR_SHAPE &&
             system_clock.milliseconds() - last_input_time_ > 1500) {
           char text[] = "L   ";
+          if (dropout_) {
+            text[0] = '!';
+          }
           uint8_t load = load_;
           if (load >= 100) {
             text[1] = '0' + load / 100;
@@ -193,7 +216,9 @@ void Ui::OnLongClick() {
         marquee_character_ = 0;
         marquee_dirty_character_ = false;
         uint8_t length = strlen(settings.marquee_text());
-        settings.mutable_marquee_text()[length] = '\xA0';
+        if (length < kMaxMarqueeLength) {  // room for the end marker
+          settings.mutable_marquee_text()[length] = '\xA0';
+        }
       } else if (setting_ == SETTING_VERSION) {
         settings.Reset();
         settings.Save();
@@ -213,7 +238,7 @@ void Ui::OnClick() {
       
     case MODE_MARQUEE_EDITOR:
       {
-        if (marquee_character_ == 53) {
+        if (marquee_character_ == kMaxMarqueeLength - 1) {
           ++marquee_character_;
           settings.mutable_marquee_text()[marquee_character_] = '\0';
         } else if (settings.marquee_text()[marquee_character_] == '\xA0') {
@@ -322,6 +347,7 @@ void Ui::DoEvents() {
     } else if (e.control_type == CONTROL_ENCODER) {
       OnIncrement(e);
     }
+    info_active_ = false;
 #ifdef PROFILE_LOAD
     last_input_time_ = system_clock.milliseconds();
 #endif  // PROFILE_LOAD
@@ -350,7 +376,7 @@ void Ui::DoEvents() {
 #ifdef PROFILE_LOAD
       true) {
 #else
-      settings.meta_modulation()) {
+      (settings.meta_modulation() || info_active_)) {
 #endif  // PROFILE_LOAD
     refresh_display_ = true;
   }

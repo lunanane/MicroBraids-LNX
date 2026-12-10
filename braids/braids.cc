@@ -81,6 +81,10 @@ bool trigger_detected_flag;
 volatile bool trigger_flag;
 uint16_t trigger_delay;
 
+#ifdef PROFILE_LOAD
+volatile uint32_t profile_dropouts;
+#endif  // PROFILE_LOAD
+
 extern "C" {
   
 void HardFault_Handler(void) { while (1); }
@@ -116,6 +120,13 @@ void TIM1_UP_IRQHandler(void) {
   if (current_sample >= kBlockSize) {
     current_sample = 0;
     playback_block = (playback_block + 1) % kNumBlocks;
+#ifdef PROFILE_LOAD
+    // The block about to play is the one being rendered (or not even
+    // started): the render fell behind and this block will glitch.
+    if (playback_block == render_block) {
+      ++profile_dropouts;
+    }
+#endif  // PROFILE_LOAD
   }
   
   bool adc_scan_cycle_complete = adc.PipelinedScan();
@@ -144,8 +155,16 @@ void TIM1_UP_IRQHandler(void) {
 // at most F_CPU / 96000 * kBlockSize cycles (18000 at 72 MHz). Interrupts
 // that fire during the render are counted too, which is what we want: they
 // eat into the same budget.
+// The display shows the average over 1000 blocks (1/4 s): that is what
+// decides whether the audio keeps up, since the 4-block buffer absorbs a
+// single slow block (PLUK's strike, for one). The highest average since the
+// shape was selected is held.
 const uint32_t kBlockBudget = F_CPU / 96000 * kBlockSize;
+const uint32_t kProfileBlocks = 1000;
+uint32_t profile_sum;
+uint32_t profile_count;
 uint32_t profile_peak;
+uint32_t profile_dropouts_seen;
 MacroOscillatorShape profile_shape;
 
 // The CMSIS version in stmlib predates the DWT struct: raw registers.
@@ -204,11 +223,21 @@ const uint16_t bit_reduction_masks[] = {
 const uint16_t decimation_factors[] = { 24, 12, 6, 4, 3, 2, 1 };
 
 
+// ASYM pulls the VCA and the filter apart, as on a struck or blown body
+// where brightness fades before loudness: the VCA envelope bends up with
+// y + a/2 * y * (1 - y) (opens early, lingers), the filter envelope bends down
+// with y - a * y * (1 - y) (opens late, closes early).
+uint32_t FilterEnvelope(uint32_t envelope) {
+  int32_t asym = settings.env_asym();
+  int32_t y = envelope;
+  return y - (((y * (65535 - y)) >> 16) * asym) / 15;
+}
+
 // VCA gain from the envelope: depth (0 = VCA off, 15 = fully closed between
-// notes) and asymmetry (0..15). Asymmetry lifts the floor a little (at most
-// 1/8, so a closed VCA leaks about -18 dB) and bends the envelope with
-// y + a * y * (1 - y): steeper at the bottom than at the top, so the sound
-// opens early and lingers.
+// notes) and asymmetry (0..15). The VCA gets half the bend the filter gets
+// (y + a/2 * y * (1 - y)) and asymmetry lifts its floor a little (at most
+// 1/16, so a closed VCA leaks about -24 dB): with the full bend and a 1/8
+// floor, a high ASYM kept the VCA open and the depth did little.
 int32_t VcaGain(uint32_t envelope) {
   int32_t depth = settings.GetValue(SETTING_AD_VCA);
   if (depth == 0) {
@@ -216,8 +245,8 @@ int32_t VcaGain(uint32_t envelope) {
   }
   int32_t asym = settings.env_asym();
   int32_t y = envelope;
-  y += (((y * (65535 - y)) >> 16) * asym) / 15;
-  int32_t floor = asym << 9;  // 15 << 9 = 7680, about 1/8 of full scale
+  y += (((y * (65535 - y)) >> 16) * asym) / 30;
+  int32_t floor = asym << 8;  // 15 << 8 = 3840, about 1/16 of full scale
   y = floor + (((y >> 1) * (65535 - floor)) >> 15);  // no int32 overflow
   if (y > 65535) {
     y = 65535;
@@ -255,15 +284,117 @@ void ColorPath(int32_t position, uint16_t* parameters) {
 // the small attenuverter next to it) spans 20 Hz to 13 kHz; the envelope
 // adds up to 8 octaves (envelope -> FLT setting) and the cutoff follows the
 // played note at half rate around middle C.
-int32_t FilterCutoff(int32_t knob, uint32_t envelope, int32_t pitch) {
+int32_t FilterCutoff(int32_t knob, uint32_t envelope, int32_t pitch,
+                     bool smooth) {
   static int32_t knob_lp = 0;
   CONSTRAIN(knob, 0, 32767);
-  knob_lp += (knob - knob_lp) >> 3;  // trims ADC noise, ~2 ms
-  int32_t note = 1984 + (knob_lp * 225 >> 9);  // 15.5 .. 128 semitones
+  if (smooth) {
+    knob_lp += (knob - knob_lp) >> 3;  // trims ADC noise, ~2 ms
+  }
+  int32_t k = smooth ? knob_lp : knob;
+  int32_t note = 1984 + (k * 225 >> 9);  // 15.5 .. 128 semitones
   note += static_cast<int32_t>(envelope) *
       settings.GetValue(SETTING_AD_TIMBRE) * 819 >> 16;
   note += (pitch - (60 << 7)) >> 1;
   return note;
+}
+
+// The envelope drawn on the display as a 5-point line plot, at 3 ms,
+// 30 ms, 0.15 s, 0.4 s and 1 s (log time, so length shows as well as shape),
+// each point at one of three heights. Glyphs 0xA1 + 3 * left + right.
+void EnvelopePlot(char* text) {
+  static const uint16_t kTimes[5] = { 12, 120, 600, 1600, 4000 };
+  uint8_t level[5];
+  for (int i = 0; i < 5; ++i) {
+    uint16_t v = envelope.Preview(kTimes[i]);
+    level[i] = v > 39321 ? 2 : (v > 9830 ? 1 : 0);  // 60%, 15%
+  }
+  for (int i = 0; i < 4; ++i) {
+    text[i] = '\xA1' + 3 * level[i] + level[i + 1];
+  }
+}
+
+// Filter cutoff in Hz, as 4 characters: "  85", " 440", "1k25", "13k3".
+void CutoffText(int32_t note, char* text) {
+  // C-1 .. B-1 (MIDI 0..11) in 1/16 Hz.
+  static const uint16_t kOctaveZero[12] = {
+    131, 139, 147, 156, 165, 175, 185, 196, 208, 220, 233, 247 };
+  CONSTRAIN(note, 0, (128 << 7) - 1);
+  int32_t n = (note + 64) >> 7;
+  uint32_t hz = (static_cast<uint32_t>(kOctaveZero[n % 12]) << (n / 12)) >> 4;
+  if (hz < 1000) {
+    text[0] = ' ';
+    text[1] = hz >= 100 ? '0' + hz / 100 : ' ';
+    text[2] = hz >= 10 ? '0' + (hz / 10) % 10 : ' ';
+    text[3] = '0' + hz % 10;
+  } else if (hz < 10000) {
+    text[0] = '0' + hz / 1000;
+    text[1] = 'k';
+    text[2] = '0' + (hz / 100) % 10;
+    text[3] = '0' + (hz / 10) % 10;
+  } else {
+    text[0] = '0' + hz / 10000;
+    text[1] = '0' + (hz / 1000) % 10;
+    text[2] = 'k';
+    text[3] = '0' + (hz / 100) % 10;
+  }
+}
+
+// The played note, as on the ROOT setting plus the octave: "C3", "Db3"
+// (MIDI 60 is C3 here, as in the calibration).
+void NoteText(int32_t pitch, char* text) {
+  static const char kNames[] = "C DbD EbE F GbG AbA BbB ";
+  int32_t n = (pitch + 64) >> 7;
+  if (n < 0) {
+    n = 0;
+  }
+  int32_t octave = n / 12 - 2;
+  int32_t i = 0;
+  text[i++] = kNames[(n % 12) * 2];
+  if (kNames[(n % 12) * 2 + 1] != ' ') {
+    text[i++] = kNames[(n % 12) * 2 + 1];
+  }
+  if (octave < 0) {
+    text[i++] = '-';
+    octave = -octave;
+  }
+  text[i++] = '0' + octave;
+  while (i < 4) {
+    text[i++] = ' ';
+  }
+}
+
+// Shows a readout on the display when FINE (envelope), the TIMBRE knob
+// (cutoff) or the played note changes.
+void UpdateInfoDisplay(int32_t fine, int32_t knob, int32_t note_pitch,
+                       FilterType filter_type) {
+  static bool initialized = false;
+  static int32_t shown_fine;
+  static int32_t shown_knob;
+  static int32_t shown_note;
+  int32_t note = (note_pitch + 64) >> 7;
+  if (!initialized) {
+    shown_fine = fine;
+    shown_knob = knob;
+    shown_note = note;
+    initialized = true;
+    return;
+  }
+  char text[4];
+  if (fine - shown_fine > 1024 || shown_fine - fine > 1024) {
+    shown_fine = fine;
+    EnvelopePlot(text);
+    ui.ShowInfo(text);
+  } else if (filter_type != FILTER_OFF &&
+             (knob - shown_knob > 384 || shown_knob - knob > 384)) {
+    shown_knob = knob;
+    CutoffText(FilterCutoff(knob, 0, note_pitch, false), text);
+    ui.ShowInfo(text);
+  } else if (note != shown_note) {
+    shown_note = note;
+    NoteText(note_pitch, text);
+    ui.ShowInfo(text);
+  }
 }
 
 void RenderBlock() {
@@ -283,9 +414,13 @@ void RenderBlock() {
   CONSTRAIN(fine, 0, 65535);
   EnvelopeMorph morph;
   ComputeEnvelopeMorph(fine, &morph);
+  // JITR depth 0..15, weighted by where FINE sits between two states.
+  uint32_t jitter = settings.env_jitter() * 4369 * morph.jitter_zone >> 8;
   envelope.UpdateMorph(
-      morph.attack, morph.decay, morph.attack_curve, morph.decay_curve);
+      morph.attack, morph.decay, morph.attack_curve, morph.decay_curve,
+      morph.attack_s, morph.punch, jitter);
   uint32_t ad_value = envelope.Render();
+  uint32_t filter_env = FilterEnvelope(ad_value);
   
   if (ui.paques()) {
     osc.set_shape(MACRO_OSC_SHAPE_QUESTION_MARK);
@@ -319,13 +454,13 @@ void RenderBlock() {
   uint16_t parameters[2];
   if (filter_type != FILTER_OFF) {
     int32_t position = settings.adc_to_parameter(1, adc.channel(1));
-    position += ad_value * settings.GetValue(SETTING_AD_COLOR) >> 5;
+    position += filter_env * settings.GetValue(SETTING_AD_COLOR) >> 5;
     ColorPath(position, parameters);
   } else {
     for (uint16_t i = 0; i < 2; ++i) {
       int32_t value = settings.adc_to_parameter(i, adc.channel(i));
       Setting ad_mod_setting = i == 0 ? SETTING_AD_TIMBRE : SETTING_AD_COLOR;
-      value += ad_value * settings.GetValue(ad_mod_setting) >> 5;
+      value += filter_env * settings.GetValue(ad_mod_setting) >> 5;
       CONSTRAIN(value, 0, 32767);
       parameters[i] = value;
     }
@@ -348,6 +483,8 @@ void RenderBlock() {
     trigger_detected_flag = true;
   }
   previous_pitch = pitch;
+  // The note as played (with the OCTV setting), for the display.
+  int32_t played_pitch = pitch + settings.pitch_transposition();
   
   // AD->FM is a deliberate pitch envelope (off by default); it returns to
   // the exact note when the envelope has finished.
@@ -364,12 +501,14 @@ void RenderBlock() {
   }
   pitch += settings.pitch_transposition();
   osc.set_pitch(pitch);
+  int32_t timbre_knob = settings.adc_to_parameter(0, adc.channel(0));
   int32_t cutoff = filter_type == FILTER_OFF ? 0 : FilterCutoff(
-      settings.adc_to_parameter(0, adc.channel(0)), ad_value, pitch);
+      timbre_knob, filter_env, pitch, true);
+  UpdateInfoDisplay(fine, timbre_knob, played_pitch, filter_type);
 
   if (trigger_flag) {
     osc.Strike();
-    envelope.Trigger(ENV_SEGMENT_ATTACK);
+    envelope.Trigger();
     ui.StepMarquee();
     trigger_flag = false;
   }
@@ -407,25 +546,42 @@ void RenderBlock() {
       kBlockSize);
   int32_t gain = VcaGain(ad_value);
   uint16_t signature = settings.signature() * settings.signature() * 4095;
-  for (size_t i = 0; i < kBlockSize; ++i) {
-    int16_t sample = render_buffer[i] * gain_lp >> 16;
-    gain_lp += (gain - gain_lp) >> 4;
-    int16_t warped = ws.Transform(sample);
-    render_buffer[i] = Mix(sample, warped, signature);
+  if (signature) {
+    for (size_t i = 0; i < kBlockSize; ++i) {
+      int16_t sample = render_buffer[i] * gain_lp >> 16;
+      gain_lp += (gain - gain_lp) >> 4;
+      int16_t warped = ws.Transform(sample);
+      render_buffer[i] = Mix(sample, warped, signature);
+    }
+  } else {
+    for (size_t i = 0; i < kBlockSize; ++i) {
+      render_buffer[i] = render_buffer[i] * gain_lp >> 16;
+      gain_lp += (gain - gain_lp) >> 4;
+    }
   }
   render_block = (render_block + 1) % kNumBlocks;
 #ifdef PROFILE_LOAD
-  // Peak hold per shape: restarts whenever another shape is selected.
+  // Average over kProfileBlocks, highest average held per shape: restarts
+  // whenever another shape is selected.
   uint32_t elapsed = PROFILE_DWT_CYCCNT - profile_start;
   MacroOscillatorShape shape = osc.shape();
   if (shape != profile_shape) {
     profile_shape = shape;
     profile_peak = 0;
+    profile_sum = 0;
+    profile_count = 0;
+    profile_dropouts_seen = profile_dropouts;
   }
-  if (elapsed > profile_peak) {
-    profile_peak = elapsed;
-    uint32_t load = profile_peak * 100 / kBlockBudget;
-    ui.set_load(load > 199 ? 199 : load);
+  profile_sum += elapsed;
+  if (++profile_count == kProfileBlocks) {
+    uint32_t load = profile_sum / (kProfileBlocks * kBlockBudget / 100);
+    if (load > profile_peak) {
+      profile_peak = load;
+    }
+    ui.set_load(profile_peak > 199 ? 199 : profile_peak,
+                profile_dropouts != profile_dropouts_seen);
+    profile_sum = 0;
+    profile_count = 0;
   }
 #endif  // PROFILE_LOAD
 #ifdef PROFILE_RENDER
