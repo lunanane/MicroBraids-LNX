@@ -301,13 +301,16 @@ class Envelope {
 // with linear interpolation, the newest stretch interpolated towards the
 // current value; then a one-pole smoother with a time constant of a fifth
 // of the delay (up to 5 ms), so a fast attack arrives rounded, with some
-// inertia, instead of opening the filter by octaves in one block. 64 bytes
-// of RAM.
+// inertia, instead of opening the filter by octaves in one block. The
+// smoother catches the peak: it keeps rising towards the highest delayed
+// value until it gets there, then follows the decay, so a short peak (a
+// punch) still opens the filter all the way, just a little later. (Step7's
+// plain smoother lost up to 45% of a strike's peak.) 64 bytes of RAM.
 const int32_t kEnvelopeDelayMax = 100;  // blocks at 4 kHz: 25 ms
 
 class EnvelopeDelay {
  public:
-  EnvelopeDelay() : clock_(0), smooth_(0) {
+  EnvelopeDelay() : clock_(0), smooth_(0), hold_(0) {
     for (int i = 0; i < 32; ++i) {
       line_[i] = 0;
     }
@@ -321,10 +324,12 @@ class EnvelopeDelay {
     }
     if (delay <= 0) {
       smooth_ = value;
+      hold_ = 0;
       return value;
     }
     if (now < static_cast<uint32_t>(delay)) {
       smooth_ = 0;
+      hold_ = 0;
       return 0;  // just started
     }
     uint32_t t = now - delay;
@@ -339,7 +344,15 @@ class EnvelopeDelay {
       span = now - (k << 2);  // 1..3, since t < now
     }
     int32_t delayed = a + (b - a) * static_cast<int32_t>(t & 3) / span;
-    smooth_ += (delayed - smooth_) / (1 + delay / 5);
+    if (delayed > hold_) {
+      hold_ = delayed;
+    }
+    int32_t divisor = 1 + delay / 5;
+    smooth_ += (hold_ - smooth_) / divisor;
+    // Reached the peak (to within the division's rounding): follow again.
+    if (smooth_ + (hold_ >> 6) + divisor >= hold_) {
+      hold_ = delayed;
+    }
     return smooth_;
   }
 
@@ -347,15 +360,22 @@ class EnvelopeDelay {
   uint16_t line_[32];
   uint32_t clock_;
   int32_t smooth_;
+  int32_t hold_;  // the peak the smoother is still rising towards
 
   DISALLOW_COPY_AND_ASSIGN(EnvelopeDelay);
 };
 
-// ASYM's curve on the (delayed) filter envelope: a gentle expansion,
-// y - a/2 * y * (1 - y) with a = asym / 15, so brightness swells in after
-// the loudness.
+// ASYM's curve on the (delayed) filter envelope: a contrast curve,
+// y + k * y * (1 - y) * (2y - 1) with k = asym / 15. Below half the filter
+// envelope is pushed down (the swell comes in late), above half pulled up
+// (the peak opens wider); 0, half and full stay where they are, so the
+// filter keeps its level. (Step7's expansion, y - k/2 * y * (1 - y),
+// pulled everything down: 10..15% less filter on average.)
 inline uint16_t FilterCurve(int32_t y, int32_t asym) {
-  return y - (((y * (65535 - y)) >> 16) * asym) / 30;
+  int32_t p = (y * (65535 - y)) >> 16;  // 0..16383
+  int32_t term = ((p * (2 * y - 65535)) >> 16) * asym / 15;  // +-6300
+  int32_t f = y + term;
+  return f < 0 ? 0 : (f > 65535 ? 65535 : f);
 }
 
 }  // namespace braids

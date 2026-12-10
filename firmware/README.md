@@ -13,6 +13,7 @@ README); the `.bin` is the same firmware for an ST-Link at `0x08004000`.
 | [step6](step6) | see git log | `ubraids-step6.wav`; `ubraids-step6-profile.wav` with the load display; [envelope.html](step6/envelope.html) (interactive), [overview.html](step6/overview.html) |
 | [step7](step7) | see git log | `ubraids-step7.wav`; `ubraids-step7-profile.wav` with the load display; [envelope.html](step7/envelope.html) (interactive) |
 | [step8](step8) | see git log | `ubraids-step8.wav`; `ubraids-step8-profile.wav` with the load display; [envelope.html](step8/envelope.html) (interactive, all `AMOD` modes) |
+| [step9](step9) | see git log | `ubraids-step9.wav`; `ubraids-step9-profile.wav` with the load display; [envelope.html](step9/envelope.html) (interactive) |
 
 **step1:** pitch always snapped to semitones; FINE = envelope morph
 ([shapes](step1/step1-envelope-morph.png)); menu `VCA` = depth 0–15, `ASYM` added,
@@ -106,3 +107,13 @@ checked by `test_host/morph_test` and matched sample for sample by the envelope
 page. The marquee is 49 characters at most. The menu's version entry reads
 `LNX8`. Interactive: [envelope.html](step8/envelope.html). Not yet tested on
 hardware.
+
+**step9:** `LAG` keeps the filter envelope's level. In step7/8 the smoother that
+rounds the late envelope in also shaved the peak (`STRIKE` reached 56% at `ASYM`
+14, 73% at 7) and the expansion curve pulled the whole decay down (72% of the
+level on average). Now the smoother catches the peak (it rounds the rise and then
+lands on the top) and the curve is a contrast curve that is level-neutral at the
+middle: it lowers the quiet part a little and lifts the loud part, so the lag
+still feels like pressure first, then the wind. Measured on `STRIKE` and `BOW` at `ASYM` 7
+and 14, the filter keeps 97–100% of its peak and average level. The menu's version entry reads `LNX9`.
+Interactive: [envelope.html](step9/envelope.html). Not yet tested on hardware.

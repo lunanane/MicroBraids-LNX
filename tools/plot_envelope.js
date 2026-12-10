@@ -6,10 +6,10 @@
 // sample against test_host/morph_test's output before the page is written.
 //
 //   test_host/morph_test test_host/envelopes.csv test_host/asym.csv test_host/amod.csv
-//   node tools/plot_envelope.js firmware/step8/envelope.html
+//   node tools/plot_envelope.js firmware/step9/envelope.html
 const fs = require('fs');
 
-const out = process.argv[2] || 'firmware/step8/envelope.html';
+const out = process.argv[2] || 'firmware/step9/envelope.html';
 
 // --- Tables and states from the source ------------------------------------
 function cArray(src, name) {
@@ -143,24 +143,29 @@ function vcaGain(y, depth) {
 }
 const ENV_DELAY_MAX = 100;  // blocks: 25 ms
 class EnvelopeDelay {
-  constructor() { this.line = new Array(32).fill(0); this.clock = 0; this.smooth = 0; }
+  constructor() { this.line = new Array(32).fill(0); this.clock = 0; this.smooth = 0; this.hold = 0; }
   process(value, delay) {
     const now = this.clock++;
     if ((now & 3) === 0) this.line[(now >> 2) & 31] = value;
-    if (delay <= 0) { this.smooth = value; return value; }
-    if (now < delay) { this.smooth = 0; return 0; }
+    if (delay <= 0) { this.smooth = value; this.hold = 0; return value; }
+    if (now < delay) { this.smooth = 0; this.hold = 0; return 0; }
     const t = now - delay, k = t >> 2;
     const a = this.line[k & 31];
     let b, span = 4;
     if (((k + 1) << 2) <= now) b = this.line[(k + 1) & 31];
     else { b = value; span = now - (k << 2); }
     const delayed = a + Math.trunc((b - a) * (t & 3) / span);
-    this.smooth += Math.trunc((delayed - this.smooth) / (1 + Math.trunc(delay / 5)));
+    if (delayed > this.hold) this.hold = delayed;
+    const divisor = 1 + Math.trunc(delay / 5);
+    this.smooth += Math.trunc((this.hold - this.smooth) / divisor);
+    if (this.smooth + (this.hold >> 6) + divisor >= this.hold) this.hold = delayed;
     return this.smooth;
   }
 }
 function filterCurve(y, asym) {
-  return y - Math.trunc(sh(y * (65535 - y), 16) * asym / 30);
+  const p = sh(y * (65535 - y), 16);
+  const term = Math.trunc(sh(p * (2 * y - 65535), 16) * asym / 15);
+  return Math.max(0, Math.min(65535, y + term));
 }
 const AMODES = ['LAG', 'SPLT', 'WOBL', 'SLOW', 'FLUT', 'FOLD', 'STEP', 'INVR', 'BALL'];
 class AsymShaper {
@@ -348,7 +353,7 @@ svg { width: 100%; height: auto; display: block; touch-action: none; }
 </style></head>
 <body><main>
 <h1>Envelope explorer</h1>
-<p>MicroBraids-LNX step 8. The curves run the firmware's own envelope code (checked sample for sample against the module's),
+<p>MicroBraids-LNX step 9. The curves run the firmware's own envelope code (checked sample for sample against the module's),
 so what you see is what the VCA and the filter get. Hover or touch the chart for values.</p>
 
 <div class="controls">
@@ -553,7 +558,7 @@ function update() {
     { values: env.slice(0, nZoom), cls: 'l-env' },
   ]);
   const NOTES = [
-    'LAG: the VCA follows the envelope at once; the filter hears it ' + lagMs.toFixed(1) + ' ms later, rounded in, on a gentle expansion curve. Pressure first, then the wind.',
+    'LAG: the VCA follows the envelope at once; the filter hears it ' + lagMs.toFixed(1) + ' ms later, rounded in (it still reaches the full peak), on a contrast curve that keeps the level. Pressure first, then the wind.',
     'SPLT: the VCA opens early and lingers, the filter opens late and closes early.',
     'WOBL: the filter wobbles at ' + (3 + 0.4 * s.asym).toFixed(1) + ' Hz while the note sounds, with a little tremolo.',
     'SLOW: the filter follows through a ' + Math.round((200 + s.asym * 200) / 4) + ' ms glide and drifts slowly on top.',

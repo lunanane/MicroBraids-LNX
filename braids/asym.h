@@ -24,8 +24,9 @@
 // the mode, ASYM (0..15) the amount; at ASYM 0 every mode passes the
 // envelope through unchanged. Runs at the block rate (4 kHz).
 //
-//   LAG   the filter hears the envelope late (up to 25 ms), rounded in and
-//         on a gentle expansion curve: pressure first, then the wind
+//   LAG   the filter hears the envelope late (up to 25 ms), rounded in
+//         (still reaching the full peak) and on a contrast curve that keeps
+//         its level: pressure first, then the wind
 //   SPLT  the VCA opens early and lingers, the filter opens late and closes
 //         early (step 6's ASYM)
 //   WOBL  motion: the filter wobbles at 3..9 Hz while the note sounds, with

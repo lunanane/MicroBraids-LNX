@@ -143,7 +143,24 @@ int main(int argc, char** argv) {
     }
     CHECK(worst <= 40, "delayed ramp off by %d", worst);
     CHECK(FilterCurve(0, 15) == 0 && FilterCurve(65535, 15) == 65535, "curve ends");
-    CHECK(FilterCurve(32768, 15) < 32768 * 9 / 10, "curve bends: %d", FilterCurve(32768, 15));
+    CHECK(abs(FilterCurve(32768, 15) - 32768) < 4, "curve keeps half: %d", FilterCurve(32768, 15));
+    CHECK(FilterCurve(13000, 15) < 13000 * 9 / 10 && FilterCurve(52535, 15) > 52535 + 2000,
+          "curve adds contrast: %d %d", FilterCurve(13000, 15), FilterCurve(52535, 15));
+    for (int y = 0; y < 65535; y += 64) {
+      CHECK(FilterCurve(y + 64, 15) >= FilterCurve(y, 15), "curve not monotonic at %d", y);
+    }
+    // The smoother catches the peak: a 10 ms spike (a punch) still opens
+    // the filter fully at the longest lag.
+    {
+      EnvelopeDelay dl;
+      int peak = 0;
+      for (int n = 0; n < 600; ++n) {
+        uint16_t in = (n >= 100 && n < 140) ? 65535 : 0;
+        int out = dl.Process(in, kEnvelopeDelayMax);
+        if (out > peak) peak = out;
+      }
+      CHECK(peak > 65535 * 97 / 100, "lag loses the peak: %d", peak);
+    }
     // For the envelope page's check: the filter envelope of two states at
     // three ASYM settings, from a fresh delay line.
     FILE* g = argc > 2 ? fopen(argv[2], "w") : NULL;
