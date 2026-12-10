@@ -63,8 +63,10 @@ Python 2.7 with numpy for the audio encoder. Writes
 and the quantizer: `test_host/morph_test.cc`; for the filter:
 `test_host/filter_test.cc` (coefficient tables come from `tools/filter_tables.py`).
 
-Only the `braids/` firmware is changed; the rest of the original repository is
-kept as it was ([README.eurorack.md](README.eurorack.md)).
+Only the `braids/` firmware is changed. This repository keeps just what the build
+needs (`braids/`, plus the `stmlib` and `stm_audio_bootloader` submodules); the
+other Mutable Instruments modules are in the original repository
+([README.eurorack.md](README.eurorack.md)).
 
 ## Licence
 
