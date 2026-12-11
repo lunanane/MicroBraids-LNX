@@ -203,7 +203,7 @@ class Envelope {
 
   // Envelope value at time t (in blocks, 4 kHz) of a fresh, unjittered
   // strike with the current shape: used to draw the envelope on the display.
-  uint16_t Preview(uint32_t t) const {
+  BLOCK_RATE uint16_t Preview(uint32_t t) const {
     uint32_t a_inc = Increment(attack_);
     uint64_t phase = static_cast<uint64_t>(a_inc) * t;
     if (phase < (1ULL << 32)) {
