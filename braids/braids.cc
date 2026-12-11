@@ -44,6 +44,7 @@
 #include "braids/filter.h"
 #include "braids/macro_oscillator.h"
 #include "braids/preset.h"
+#include "braids/preset_morph.h"
 #include "braids/quantizer.h"
 #include "braids/signature_waveshaper.h"
 #include "braids/ui.h"
@@ -57,7 +58,9 @@ using namespace std;
 using namespace stmlib;
 
 
-const size_t kNumBlocks = 4;
+// Six blocks (1.5 ms): the render can run up to 1.25 ms ahead, which absorbs
+// a heavy block (a strike, LP24 on a dense model) that four could not.
+const size_t kNumBlocks = 6;
 const size_t kBlockSize = 24;
 
 MacroOscillator osc;
@@ -80,6 +83,10 @@ volatile size_t playback_block;
 volatile size_t render_block;
 int16_t audio_samples[kNumBlocks][kBlockSize];
 uint8_t sync_samples[kNumBlocks][kBlockSize];
+
+// The amounts as the sound hears them: they glide when the CV recalls a
+// preset (MORF), otherwise they are the menu's. 0..3840 = 0..15.
+PresetMorph preset_morph;
 
 bool trigger_detected_flag;
 volatile bool trigger_flag;
@@ -183,10 +190,14 @@ void ProfileInit() {
 }
 #endif  // PROFILE_LOAD
 
-void Init() {
+// The functions outside the audio path are built for size (flash is short).
+#define COLD __attribute__((optimize("Os")))
+
+COLD void Init() {
   sys.Init(F_CPU / 96000 - 1, true);
   settings.Init();
   presets.Init();
+  preset_morph.Init();
   ui.Init();
   system_clock.Init();
   adc.Init(false);
@@ -267,12 +278,12 @@ inline uint16_t ParamWindow(uint16_t value, uint8_t lo, uint8_t hi) {
 // VCA gain from the envelope: depth 0 = VCA off, 15 = follows the envelope
 // fully (closed between notes); the envelope comes through AMOD/ASYM.
 int32_t VcaGain(uint32_t envelope) {
-  int32_t depth = settings.GetValue(SETTING_AD_VCA);
+  int32_t depth = preset_morph.value(MORPH_VCA_DEPTH);
   if (depth == 0) {
     return 65535;
   }
   // Lower depths keep part of the sound always open.
-  return 65535 - (((65535 - static_cast<int32_t>(envelope)) * depth) / 15);
+  return 65535 - (((65535 - static_cast<int32_t>(envelope)) * depth) / 3840);
 }
 
 // With the filter on, the COLOR knob walks a path through the oscillator's
@@ -325,8 +336,8 @@ int32_t FilterCutoff(int32_t knob, uint32_t envelope, int32_t pitch,
   }
   int32_t k = smooth ? knob_lp : knob;
   int32_t note = 1984 + (k * 225 >> 9);  // 15.5 .. 128 semitones
-  note += static_cast<int32_t>(envelope) *
-      settings.GetValue(SETTING_AD_TIMBRE) * 819 >> 16;
+  note += (static_cast<int32_t>(envelope) *
+      preset_morph.value(MORPH_FILTER_DEPTH) >> 8) * 819 >> 16;
   note += (pitch - (60 << 7)) >> 1;
   return note;
 }
@@ -334,7 +345,7 @@ int32_t FilterCutoff(int32_t knob, uint32_t envelope, int32_t pitch,
 // The envelope drawn on the display as a 5-point line plot, at 3 ms,
 // 40 ms, 0.2 s, 0.6 s and 1.5 s (log time, so length shows as well as shape),
 // each point at one of three heights. Glyphs 0xA1 + 3 * left + right.
-void EnvelopePlot(char* text) {
+COLD void EnvelopePlot(char* text) {
   static const uint16_t kTimes[5] = { 12, 160, 800, 2400, 6000 };
   uint8_t level[5];
   for (int i = 0; i < 5; ++i) {
@@ -347,7 +358,7 @@ void EnvelopePlot(char* text) {
 }
 
 // Filter cutoff in Hz, as 4 characters: "  85", " 440", "1k25", "13k3".
-void CutoffText(int32_t note, char* text) {
+COLD void CutoffText(int32_t note, char* text) {
   // C-1 .. B-1 (MIDI 0..11) in 1/16 Hz.
   static const uint16_t kOctaveZero[12] = {
     131, 139, 147, 156, 165, 175, 185, 196, 208, 220, 233, 247 };
@@ -374,7 +385,7 @@ void CutoffText(int32_t note, char* text) {
 
 // The played note, as on the ROOT setting plus the octave: "C3", "Db3"
 // (MIDI 60 is C3 here, as in the calibration).
-void NoteText(int32_t pitch, char* text) {
+COLD void NoteText(int32_t pitch, char* text) {
   static const char kNames[] = "C DbD EbE F GbG AbA BbB ";
   int32_t n = (pitch + 64) >> 7;
   if (n < 0) {
@@ -446,11 +457,15 @@ void RenderBlock() {
   if (!settings.meta_modulation() && !ui.preset_mode()) {
     int16_t slot = presets.Poll(adc.channel(3));
     if (slot != kNoPreset) {
+      preset_morph.Start();
       char text[kDisplayWidth + 1];
       Presets::Format('P', ' ', slot, text);
       ui.ShowInfo(text);
     }
+  } else {
+    preset_morph.Stop();
   }
+  preset_morph.Process();
   // FINE knob: morphs attack, decay and their curves (envelope_morph.h).
   // It no longer touches the pitch.
   int32_t fine = internal_adc.value() + 32768;
@@ -458,7 +473,8 @@ void RenderBlock() {
   EnvelopeMorph morph;
   ComputeEnvelopeMorph(fine, &morph);
   // JITR depth 0..15, weighted by where FINE sits between two states.
-  uint32_t jitter = settings.env_jitter() * 4369 * morph.jitter_zone >> 8;
+  uint32_t jitter = (preset_morph.value(MORPH_JITTER) * 4369 >> 8) *
+      morph.jitter_zone >> 8;
   envelope.UpdateMorph(
       morph.attack, morph.decay, morph.attack_curve, morph.decay_curve,
       morph.attack_s, morph.punch, jitter);
@@ -466,7 +482,7 @@ void RenderBlock() {
   uint16_t vca_env;
   uint16_t filter_env_16;
   asym_shaper.Process(
-      ad_value, settings.env_asym(), settings.asym_mode(),
+      ad_value, preset_morph.value(MORPH_ASYM), settings.asym_mode(),
       &vca_env, &filter_env_16);
   uint32_t filter_env = filter_env_16;
   
@@ -502,7 +518,7 @@ void RenderBlock() {
   uint16_t parameters[2];
   if (filter_type != FILTER_OFF) {
     int32_t position = settings.adc_to_parameter(1, adc.channel(1));
-    position += filter_env * settings.GetValue(SETTING_AD_COLOR) >> 5;
+    position += filter_env * preset_morph.value(MORPH_COLOR_DEPTH) >> 13;
     ColorPath(position, parameters);
     const uint8_t* window = kParamWindow[osc.shape()];
     parameters[0] = ParamWindow(parameters[0], window[0], window[1]);
@@ -510,8 +526,8 @@ void RenderBlock() {
   } else {
     for (uint16_t i = 0; i < 2; ++i) {
       int32_t value = settings.adc_to_parameter(i, adc.channel(i));
-      Setting ad_mod_setting = i == 0 ? SETTING_AD_TIMBRE : SETTING_AD_COLOR;
-      value += filter_env * settings.GetValue(ad_mod_setting) >> 5;
+      MorphAmount depth = i == 0 ? MORPH_FILTER_DEPTH : MORPH_COLOR_DEPTH;
+      value += filter_env * preset_morph.value(depth) >> 13;
       CONSTRAIN(value, 0, 32767);
       parameters[i] = value;
     }
@@ -539,7 +555,7 @@ void RenderBlock() {
   
   // AD->FM is a deliberate pitch envelope (off by default); it returns to
   // the exact note when the envelope has finished.
-  pitch += ad_value * settings.GetValue(SETTING_AD_FM) >> 7;
+  pitch += ad_value * preset_morph.value(MORPH_FM_DEPTH) >> 15;
   
   if (pitch > 16383) {
     pitch = 16383;
@@ -590,8 +606,13 @@ void RenderBlock() {
       render_buffer[i] = held_sample;
     }
   }
-  if (settings.drive()) {
-    int32_t drive = kDriveGain[settings.drive()];
+  int32_t drive_amount = preset_morph.value(MORPH_DRIVE);
+  if (drive_amount) {
+    int32_t i = drive_amount >> 8;
+    int32_t drive = kDriveGain[i];
+    if (i < 15) {
+      drive += (kDriveGain[i + 1] - drive) * (drive_amount & 255) >> 8;
+    }
     for (size_t i = 0; i < kBlockSize; ++i) {
       render_buffer[i] = SoftClip(render_buffer[i] * drive >> 12);
     }
@@ -599,19 +620,20 @@ void RenderBlock() {
   filter.Process(
       filter_type,
       cutoff,
-      settings.GetValue(SETTING_FILTER_RESONANCE),
+      preset_morph.value(MORPH_RESONANCE),
       render_buffer,
       kBlockSize);
   // SUB: a sine one octave down, after the filter (so the low end is there
   // whatever the filter and the model do), before the VCA. Level 1..15 up
   // to 3/4 of full scale, the sum through the soft clipper.
-  if (settings.sub()) {
+  int32_t sub_amount = preset_morph.value(MORPH_SUB);
+  if (sub_amount) {
     static const uint8_t kNoSync[kBlockSize] = { 0 };
     int16_t sub_buffer[kBlockSize];
     int32_t sub_pitch = pitch - (12 << 7);
     sub_osc.set_pitch(sub_pitch < 0 ? 0 : sub_pitch);
     sub_osc.Render(kNoSync, sub_buffer, NULL, kBlockSize);
-    int32_t level = settings.sub() * 1638;  // Q15, 15 -> 0.75
+    int32_t level = sub_amount * 1638 >> 8;  // Q15, 15 -> 0.75
     for (size_t i = 0; i < kBlockSize; ++i) {
       render_buffer[i] = SoftClip(
           render_buffer[i] + (sub_buffer[i] * level >> 15));

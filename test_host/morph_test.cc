@@ -142,12 +142,12 @@ int main(int argc, char** argv) {
       }
     }
     CHECK(worst <= 40, "delayed ramp off by %d", worst);
-    CHECK(FilterCurve(0, 15) == 0 && FilterCurve(65535, 15) == 65535, "curve ends");
-    CHECK(abs(FilterCurve(32768, 15) - 32768) < 4, "curve keeps half: %d", FilterCurve(32768, 15));
-    CHECK(FilterCurve(13000, 15) < 13000 * 9 / 10 && FilterCurve(52535, 15) > 52535 + 2000,
-          "curve adds contrast: %d %d", FilterCurve(13000, 15), FilterCurve(52535, 15));
+    CHECK(FilterCurve(0, 15 << 8) == 0 && FilterCurve(65535, 15 << 8) == 65535, "curve ends");
+    CHECK(abs(FilterCurve(32768, 15 << 8) - 32768) < 4, "curve keeps half: %d", FilterCurve(32768, 15 << 8));
+    CHECK(FilterCurve(13000, 15 << 8) < 13000 * 9 / 10 && FilterCurve(52535, 15 << 8) > 52535 + 2000,
+          "curve adds contrast: %d %d", FilterCurve(13000, 15 << 8), FilterCurve(52535, 15 << 8));
     for (int y = 0; y < 65535; y += 64) {
-      CHECK(FilterCurve(y + 64, 15) >= FilterCurve(y, 15), "curve not monotonic at %d", y);
+      CHECK(FilterCurve(y + 64, 15 << 8) >= FilterCurve(y, 15 << 8), "curve not monotonic at %d", y);
     }
     // The smoother catches the peak: a 10 ms spike (a punch) still opens
     // the filter fully at the longest lag.
@@ -178,7 +178,7 @@ int main(int argc, char** argv) {
           e.Trigger();
           for (int n = 0; n < 1200; ++n) {
             int v = e.Render();
-            int fe = FilterCurve(dl.Process(v, asym * kEnvelopeDelayMax / 15), asym);
+            int fe = FilterCurve(dl.Process(v, asym * kEnvelopeDelayMax / 15), asym << 8);
             fprintf(g, "%d,%d,%d,%d,%d\n", states[s], asym, n, v, fe);
           }
         }
@@ -207,7 +207,7 @@ int main(int argc, char** argv) {
           if (n % 1600 == 0) { e.Trigger(); shaper.Trigger(); }
           int y = e.Render();
           uint16_t v, fl;
-          shaper.Process(y, asym, static_cast<AsymMode>(mode), &v, &fl);
+          shaper.Process(y, asym << 8, static_cast<AsymMode>(mode), &v, &fl);
           int d = abs(v - y) > abs(fl - y) ? abs(v - y) : abs(fl - y);
           if (d > off) off = d;
           if (d > 2000) ++moved;

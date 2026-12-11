@@ -22,7 +22,9 @@
 //
 // ASYM: how the one envelope reaches the VCA and the filter. Menu AMOD picks
 // the mode, ASYM (0..15) the amount; at ASYM 0 every mode passes the
-// envelope through unchanged. Runs at the block rate (4 kHz).
+// envelope through unchanged. Runs at the block rate (4 kHz). The amount
+// comes in 1/256 steps (0..3840), so a preset morph glides it smoothly; at
+// whole steps every formula gives exactly what it gave with 0..15.
 //
 //   LAG   the filter hears the envelope late (up to 25 ms), rounded in
 //         (still reaching the full peak) and on a contrast curve that keeps
@@ -75,26 +77,27 @@ class AsymShaper {
     phase_ = 1UL << 30;  // a quarter turn: the sine at its peak
   }
 
-  // envelope 0..65535, amount 0..15. Writes the VCA and filter envelopes.
+  // envelope 0..65535, amount 0..3840 (ASYM 0..15 in 1/256 steps). Writes
+  // the VCA and filter envelopes.
   inline void Process(uint16_t envelope, int32_t amount, AsymMode mode,
                       uint16_t* vca, uint16_t* filter) {
     int32_t y = envelope;
-    int32_t a = amount;
+    int32_t a = amount;  // Q8
     // The delay line keeps running in every mode, so switching to LAG
     // mid-note does not start from silence.
     int32_t lagged = delay_.Process(
-        envelope, mode == ASYM_MODE_LAG ? a * kEnvelopeDelayMax / 15 : 0);
+        envelope, mode == ASYM_MODE_LAG ? a * kEnvelopeDelayMax / 3840 : 0);
     int32_t v = y;
     int32_t f = y;
     switch (mode) {
       case ASYM_MODE_LAG:
-        f = FilterCurve(lagged, a);
+        f = FilterCurve(lagged, a);  // a in Q8
         break;
 
       case ASYM_MODE_SPLIT:
         {
-          int32_t bend = ((y * (65535 - y)) >> 16) * a / 30;
-          int32_t floor = a << 8;  // the closed VCA leaks up to -24 dB
+          int32_t bend = ((y * (65535 - y)) >> 16) * a / 7680;
+          int32_t floor = a;  // the closed VCA leaks up to -24 dB
           v = floor + ((((y + bend) >> 1) * (65535 - floor)) >> 15);
           f = y - bend;
         }
@@ -102,9 +105,9 @@ class AsymShaper {
 
       case ASYM_MODE_WOBBLE:
         {
-          phase_ += 3221225 + a * 429497;  // 3 Hz + 0.4 Hz per step
+          phase_ += 3221225 + ((a * 429497) >> 8);  // 3 Hz + 0.4 Hz a step
           int32_t s = Interpolate824(wav_sine, phase_);
-          int32_t depth = y * a / 15;
+          int32_t depth = y * a / 3840;
           f = y + ((depth * (s * 19661 >> 15)) >> 15);  // +-60%
           v = y - ((depth / 10) * (32768 + s) >> 16);  // 10% tremolo
         }
@@ -116,20 +119,21 @@ class AsymShaper {
             slow_ = y << 8;
             break;
           }
-          int32_t tau = 200 + a * 200;  // blocks: 100 ms .. 0.8 s
+          int32_t tau = 200 + ((a * 25) >> 5);  // blocks: 100 ms .. 0.8 s
           slow_ += ((y << 8) - slow_) / tau;
           phase_ += 214748;  // 0.2 Hz
           int32_t s = Interpolate824(wav_sine, phase_);
           int32_t base = slow_ >> 8;
-          f = base + (((base * a / 15) * (s >> 2)) >> 15);  // +-25%
+          f = base + (((base * a / 3840) * (s >> 2)) >> 15);  // +-25%
         }
         break;
 
       case ASYM_MODE_FLUTTER:
         {
-          phase_ += 21474836 + a * 4294967;  // 20 Hz + 4 Hz per step
+          // 20 Hz + 4 Hz a step; 4294967 = 256 * 16777 + 55
+          phase_ += 21474836 + a * 16777 + ((a * 55) >> 8);
           int32_t s = Interpolate824(wav_sine, phase_);
-          int32_t depth = y * a / 15;
+          int32_t depth = y * a / 3840;
           f = y + ((depth * (s >> 1)) >> 15);  // +-50%
           v = y - ((depth / 4) * (32768 + s) >> 16);  // up to 25%
         }
@@ -137,15 +141,15 @@ class AsymShaper {
 
       case ASYM_MODE_FOLD:
         {
-          int32_t x = (y * (256 + a * 48)) >> 8;  // up to 3.8 times
+          int32_t x = (y * (256 + ((a * 3) >> 4))) >> 8;  // up to 3.8 times
           x &= 131071;
           f = x > 65535 ? 131071 - x : x;
         }
         break;
 
       case ASYM_MODE_STEP:
-        if (a) {
-          int32_t levels = 17 - a;  // 16 .. 2
+        if (a >> 8) {  // steps are whole: they move at whole ASYM steps
+          int32_t levels = 17 - (a >> 8);  // 16 .. 2
           int32_t q = (y * levels + 32768) >> 16;
           f = q * 65535 / levels;
           // The VCA steps too, each step rounded over about a millisecond
@@ -156,20 +160,20 @@ class AsymShaper {
         break;
 
       case ASYM_MODE_INVERT:
-        f = y + (65535 - 2 * y) * a / 15;
+        f = y + (65535 - 2 * y) * a / 3840;
         break;
 
       case ASYM_MODE_BALL:
         {
           // 2 Hz at the strike, up to 2 + 2 (1 + a) Hz as the note dies.
-          int32_t hz_256 = ((2 + 2 * a) * (65535 - y)) >> 8;
+          int32_t hz_256 = ((512 + 2 * a) * (65535 - y)) >> 16;
           phase_ += 2147484 + hz_256 * 4194;
           int32_t s = Interpolate824(wav_sine, phase_);
           int32_t gate = s * 4;  // a square with soft edges
           if (gate > 32767) gate = 32767;
           if (gate < -32767) gate = -32767;
           int32_t open = 32768 + gate;  // 1 .. 65535
-          int32_t depth = a * 4369;  // 15 -> 65535
+          int32_t depth = (a * 4369) >> 8;  // 15 -> 65535
           int32_t gain = 65535 - ((depth * ((65535 - open) >> 1)) >> 15);
           v = y - static_cast<int32_t>(
               (static_cast<uint32_t>(y) * (65535 - gain)) >> 16);

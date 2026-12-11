@@ -87,7 +87,8 @@ class Filter {
   }
 
   // note: cutoff in 1/128 semitones (60 << 7 = middle C, 261.6 Hz).
-  // resonance: 0..15.
+  // resonance: 0..3840, RESO 0..15 in 1/256 steps (a preset morph glides
+  // it); the tables are interpolated.
   void Process(FilterType type, int32_t note, int32_t resonance,
                int16_t* buffer, size_t size) {
     if (type >= FILTER_OFF) {
@@ -128,6 +129,17 @@ class Filter {
     return static_cast<int32_t>((static_cast<int64_t>(a) * b) >> 32);
   }
 
+  // A 16-entry table at a position in 1/256 steps (0..3840).
+  static inline int32_t Lookup(const int32_t* table, int32_t position) {
+    int32_t i = position >> 8;
+    if (i >= 15) {
+      return table[15];
+    }
+    int32_t a = table[i];
+    return a + static_cast<int32_t>(
+        (static_cast<int64_t>(table[i + 1] - a) * (position & 255)) >> 8);
+  }
+
   // 1 / x for x in Q28 between 1 and about 8, result Q28. A 32-bit division
   // (one hardware UDIV; a 64-bit one would pull in a libgcc routine), good
   // to about 1/65000.
@@ -136,33 +148,28 @@ class Filter {
     return static_cast<int32_t>((0xffffffffUL / d) << 12);
   }
 
-  // The cubic x - 4/27 x^3 needs only its correction term, 4/27 |x|^3,
-  // which is small: it is computed on a 16-bit scale (1.0 = 32768, |x| up
-  // to 1.5) with 32-bit unsigned multiplies, and subtracted from the full-
-  // precision x.
-  static inline uint32_t CubicCorrection(uint32_t a) {
-    uint32_t a2 = (a * a) >> 15;
-    uint32_t a3 = (a2 * a) >> 15;
-    return (a3 * 4855) >> 15;  // 4/27 in Q15
+  // The cubic x - 4/27 x^3 needs only its correction term, 4/27 x^3, which
+  // is small: it is computed on a 16-bit scale (1.0 = 16384, |a| <= 1.5),
+  // signed, so there is no branch on the sign, and every product fits 32
+  // bits. The result is rounded to nearest: a plain shift rounds negative
+  // values down, an offset of up to 2 LSB on every negative sample, which
+  // shows against the quiet output of a nearly closed filter.
+  static inline int32_t SignedCubicCorrection(int32_t a) {
+    int32_t a2 = (a * a) >> 14;
+    int32_t a3 = (a2 * a) >> 14;
+    return (a3 * 4855 + 16384) >> 15;  // 4/27 in Q15
   }
 
   // y = x - 4/27 x^3, flat beyond +/-1.5 (where it reaches +/-1), with
   // 1.0 = twice int16 full scale. At int16 full scale this bends the
-  // wave by about 4%.
+  // wave by about 4%. Clamped first, then one branchless cubic (step 13:
+  // the LP24 loop ran a branch per sign and range).
   static inline int32_t Saturate(int32_t x) {
     const int32_t kLimit = 3 << (kFilterShift + 15);  // 1.5
-    if (x >= kLimit) {
-      return 1 << (kFilterShift + 16);
-    } else if (x <= -kLimit) {
-      return -(1 << (kFilterShift + 16));
-    }
-    if (x >= 0) {
-      return x - static_cast<int32_t>(
-          CubicCorrection(x >> (kFilterShift + 1)) << (kFilterShift + 1));
-    } else {
-      return x + static_cast<int32_t>(
-          CubicCorrection((-x) >> (kFilterShift + 1)) << (kFilterShift + 1));
-    }
+    x = x > kLimit ? kLimit : x;
+    x = x < -kLimit ? -kLimit : x;
+    return x - (SignedCubicCorrection(x >> (kFilterShift + 2))
+        << (kFilterShift + 2));
   }
 
   // Back to int16 through a soft limiter, the same cubic with 1.0 at int16
@@ -171,22 +178,15 @@ class Filter {
   // round off instead of clipping hard.
   static inline int16_t Output(int32_t x) {
     int32_t y = x >> kFilterShift;  // int16 scale
-    if (y >= 49152) {
-      return 32767;
-    } else if (y <= -49152) {
-      return -32768;
-    }
-    if (y >= 0) {
-      y -= CubicCorrection(y);
-      return y > 32767 ? 32767 : y;
-    } else {
-      return y + static_cast<int32_t>(CubicCorrection(-y));
-    }
+    y = y > 49152 ? 49152 : y;
+    y = y < -49152 ? -49152 : y;
+    y -= SignedCubicCorrection(y >> 1) << 1;
+    return y > 32767 ? 32767 : y;
   }
 
   void Process2Pole(FilterType type, int32_t g, int32_t resonance,
                     int16_t* buffer, size_t size) {
-    const int32_t r2 = lut_filter_damp[resonance] << 1;  // 2R, Q28
+    const int32_t r2 = Lookup(lut_filter_damp, resonance) << 1;  // 2R, Q28
     int32_t h = Reciprocal((1 << 28) + Mul(r2, g) + Mul(g, g));
     // Per-sample coefficients: g as Q32 (g < 0.47), h as Q31 (h <= 1).
     const int32_t g32 = g << 4;
@@ -233,7 +233,7 @@ class Filter {
 
   void Process4Pole(int32_t g, int32_t resonance, int16_t* buffer,
                     size_t size) {
-    const int32_t k = lut_filter_feedback[resonance];
+    const int32_t k = Lookup(lut_filter_feedback, resonance);
     // One-pole TPT gain G = g / (1 + g); 1 / (1 + k G^4) solves the loop.
     const int32_t big_g = Mul(g, Reciprocal((1 << 28) + g));
     const int32_t g2 = Mul(big_g, big_g);

@@ -41,6 +41,7 @@ int main() {
   max_value[SETTING_DRIVE] = 15;
   max_value[SETTING_SUB] = 15;
   max_value[SETTING_ASYM_MODE] = ASYM_MODE_LAST - 1;
+  max_value[SETTING_MORPH_TIME] = 0;  // not stored
 
   int failures = 0;
   if (kPresetNumSettings != SETTING_LAST_EDITABLE_SETTING + 1) {
@@ -51,7 +52,7 @@ int main() {
   int total_bits = 0;
   for (int i = 0; i < kPresetNumSettings; ++i) {
     total_bits += kPresetBits[i];
-    if (max_value[i] >= (1 << kPresetBits[i]) && i != SETTING_BRIGHTNESS) {
+    if (max_value[i] >= (1 << kPresetBits[i]) && kPresetBits[i]) {
       printf("FAIL: setting %d: maximum %d needs more than %d bits\n",
              i, max_value[i], kPresetBits[i]);
       ++failures;

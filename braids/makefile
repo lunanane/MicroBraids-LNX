@@ -51,3 +51,10 @@ wav:  $(TARGET_BIN)
 	python stm_audio_bootloader/qpsk/encoder.py \
 		-s 48000 -b 12000 -c 6000 -p 256 \
 		$(TARGET_BIN)
+
+# Code that runs outside the audio path (menu, settings, presets, drivers,
+# the STM32 library) is built for size: flash is the limit, not speed.
+SIZE_OPTIMIZED = ui settings preset display encoder adc gate_input \
+	internal_adc system dac quantizer \
+	$(patsubst %.c,%,$(notdir $(wildcard $(STM32_PATH)/STM32F10x_StdPeriph_Driver/src/*.c)))
+$(patsubst %,$(BUILD_DIR)%.o,$(SIZE_OPTIMIZED)): CCFLAGS += -Os

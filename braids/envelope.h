@@ -371,9 +371,10 @@ class EnvelopeDelay {
 // (the peak opens wider); 0, half and full stay where they are, so the
 // filter keeps its level. (Step7's expansion, y - k/2 * y * (1 - y),
 // pulled everything down: 10..15% less filter on average.)
+// asym is ASYM in 1/256 steps (0..3840).
 inline uint16_t FilterCurve(int32_t y, int32_t asym) {
   int32_t p = (y * (65535 - y)) >> 16;  // 0..16383
-  int32_t term = ((p * (2 * y - 65535)) >> 16) * asym / 15;  // +-6300
+  int32_t term = ((p * (2 * y - 65535)) >> 16) * asym / 3840;  // +-6300
   int32_t f = y + term;
   return f < 0 ? 0 : (f > 65535 ? 65535 : f);
 }

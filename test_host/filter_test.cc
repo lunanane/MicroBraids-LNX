@@ -37,7 +37,7 @@ double GainDb(FilterType type, int32_t note, int res, double freq,
       buf[i] = (int16_t)(amp * sin(phase));
       phase += 2 * M_PI * freq / kFs;
     }
-    f.Process(type, note, res, buf, kBlock);
+    f.Process(type, note, res << 8, buf, kBlock);
     if (n >= settle) {
       for (size_t i = 0; i < kBlock; ++i) {
         if (fabs((double)buf[i]) > peak) peak = fabs((double)buf[i]);
@@ -122,7 +122,7 @@ int main() {
     int crossings = 0; int16_t prev = 0;
     for (size_t n = 0; n < kFs; n += kBlock) {
       for (size_t i = 0; i < kBlock; ++i) buf[i] = (n == 0 && i == 0) ? 20000 : 0;
-      f.Process(FILTER_LP24, 69 << 7, 15, buf, kBlock);
+      f.Process(FILTER_LP24, 69 << 7, 15 << 8, buf, kBlock);
       if (n > kFs / 2) for (size_t i = 0; i < kBlock; ++i) {
         if (fabs((double)buf[i]) > peak_late) peak_late = fabs((double)buf[i]);
         if ((prev < 0) != (buf[i] < 0)) ++crossings;
@@ -142,7 +142,7 @@ int main() {
     double peak_late = 0;
     for (size_t n = 0; n < kFs; n += kBlock) {
       for (size_t i = 0; i < kBlock; ++i) buf[i] = (n == 0 && i == 0) ? 20000 : 0;
-      f.Process(FILTER_LP12, 69 << 7, 15, buf, kBlock);
+      f.Process(FILTER_LP12, 69 << 7, 15 << 8, buf, kBlock);
       if (n > kFs / 2) for (size_t i = 0; i < kBlock; ++i)
         if (fabs((double)buf[i]) > peak_late) peak_late = fabs((double)buf[i]);
     }
@@ -162,12 +162,12 @@ int main() {
           buf[i] = (b & 64) ? ((rand() & 1) ? 32767 : -32768)
                             : (int16_t)((rand() & 0xffff) - 32768);
         int32_t note = (rand() % (kFilterMaxNote + 2000)) - 1000;
-        f.Process((FilterType)t, note, res, buf, kBlock);
+        f.Process((FilterType)t, note, res << 8, buf, kBlock);
       }
       double tail = 0;
       for (int b = 0; b < 8000; ++b) {
         memset(buf, 0, sizeof(buf));
-        f.Process((FilterType)t, 100 << 7, res, buf, kBlock);
+        f.Process((FilterType)t, 100 << 7, res << 8, buf, kBlock);
         if (b > 7000) for (size_t i = 0; i < kBlock; ++i)
           if (fabs((double)buf[i]) > tail) tail = fabs((double)buf[i]);
       }
@@ -203,7 +203,7 @@ int main() {
                 a[i] = b[i] = s;
               }
               int32_t n = (note << 7) + (int32_t)(600 * sin(blk * 0.01));
-              f.Process((FilterType)t, n, res, a, kBlock);
+              f.Process((FilterType)t, n, res << 8, a, kBlock);
               r.Process((FilterType)t, n, res, b, kBlock);
               if (blk > 200) for (size_t i = 0; i < kBlock; ++i) {
                 double d = (double)a[i] - b[i];

@@ -12,11 +12,12 @@ README); the `.bin` is the same firmware for an ST-Link at `0x08004000`.
 | [step5](step5) | see git log | `ubraids-step5.wav`; `ubraids-step5-profile.wav` with the load display; [overview.html](step5/overview.html) |
 | [step6](step6) | see git log | `ubraids-step6.wav`; `ubraids-step6-profile.wav` with the load display; [envelope.html](step6/envelope.html) (interactive), [overview.html](step6/overview.html) |
 | [step7](step7) | see git log | `ubraids-step7.wav`; `ubraids-step7-profile.wav` with the load display; [envelope.html](step7/envelope.html) (interactive) |
+| [step8](step8) | see git log | `ubraids-step8.wav`; `ubraids-step8-profile.wav` with the load display; [envelope.html](step8/envelope.html) (interactive, all `AMOD` modes) |
+| [step9](step9) | see git log | `ubraids-step9.wav`; `ubraids-step9-profile.wav` with the load display; [envelope.html](step9/envelope.html) (interactive) |
 | [step10](step10) | see git log | `ubraids-step10.wav`; `ubraids-step10-profile.wav` with the load display |
 | [step11](step11) | see git log | `ubraids-step11.wav`; `ubraids-step11-profile.wav` with the load display |
 | [step12](step12) | see git log | `ubraids-step12.wav`; `ubraids-step12-profile.wav` with the load display |
-| [step8](step8) | see git log | `ubraids-step8.wav`; `ubraids-step8-profile.wav` with the load display; [envelope.html](step8/envelope.html) (interactive, all `AMOD` modes) |
-| [step9](step9) | see git log | `ubraids-step9.wav`; `ubraids-step9-profile.wav` with the load display; [envelope.html](step9/envelope.html) (interactive) |
+| [step13](step13) | see git log | `ubraids-step13.wav`; `ubraids-step13-profile.wav` with the load display |
 
 **step1:** pitch always snapped to semitones; FINE = envelope morph
 ([shapes](step1/step1-envelope-morph.png)); menu `VCA` = depth 0–15, `ASYM` added,
@@ -146,3 +147,20 @@ settings and presets carry over. Not yet tested on hardware.
 `BITS`, `RATE`, `TSRC`, `TDLY`, `RANG`, `OCTV`, `QNTZ`, `ROOT`, `FLAT`, `SIGN`,
 `BRIG`, `CAL.`, `ZERO`, the CV tester, the marquee and the version (`LN12`).
 Settings and presets carry over. Not yet tested on hardware.
+
+**step13:** preset morph. New menu entry `MORF` (after `LOAD`): when the CV
+recalls a preset, its amounts (`FLT`, `RESO`, `FM`, `COL`, `VCA`, `DRIV`,
+`SUB`, `ASYM`, `JITR`) glide there in a straight line over 0.1-10 s (default
+5 s, `OFF` = at once); the switches (`WAVE`, `FILT`, `AMOD`, ...) change at
+once, and `LOAD` stays instant. A recall mid-glide starts from where the
+sound is. To glide smoothly, the sound now reads these amounts in 1/256
+steps: the resonance and drive tables are interpolated, and ASYM's formulas
+take the finer amount (at whole steps they give exactly what they gave, the
+test data is byte-identical). `MORF` is not stored in presets. LP24: the
+filter's two saturating curves run without branches (same sound, within 70 dB
+of the old output; all filter checks pass), and the audio buffer is six
+blocks instead of four, so a heavy block (a strike, LP24 on a dense model)
+has 1.25 ms instead of 0.75 ms to catch up. Flash: the menu, settings,
+presets and drivers are built for size (-Os), about 1.7 KB more room. The
+marquee is 48 characters at most. The menu's version entry reads `LN13`.
+Not yet tested on hardware.

@@ -71,6 +71,7 @@ const SettingsData kInitSettings = {
   { 0, 0 },
   { 32768, 32768 },
   "GREETINGS FROM MUTABLE INSTRUMENTS *EDIT ME*",
+  0,  // Morph time: the default (stored XOR kMorphTimeDefault)
   ASYM_MODE_LAG,
   0,  // Drive
   0,  // Sub
@@ -137,7 +138,9 @@ void Settings::Save() {
 }
 
 void Settings::CheckPaques() {
-  paques_ = !strcmp(data_.marquee_text, "49");
+  // The marquee "49" plays the hidden model (no strcmp: it costs 440 bytes).
+  paques_ = data_.marquee_text[0] == '4' && data_.marquee_text[1] == '9' &&
+      data_.marquee_text[2] == '\0';
 }
 
 const char* const boolean_values[] = { "OFF ", "ON " };
@@ -298,6 +301,11 @@ const char* const asym_mode_values[] = {
     "BALL",
 };
 
+// MORF: how long a preset recalled by CV takes to glide in.
+const char* const morph_time_values[] = {
+    "OFF ", ".1s ", ".2s ", ".3s ", ".5s ", ".7s ", " 1s ", "1.5s",
+    " 2s ", " 3s ", " 4s ", " 5s ", " 6s ", " 7s ", " 8s ", "10s " };
+
 const char* const color_path_values[] = {
     "LINE",
     "MIRR",
@@ -382,13 +390,14 @@ const SettingMetadata Settings::metadata_[] = {
   { 0, 15, "DRIV", zero_to_fifteen_values },
   { 0, 15, "SUB ", zero_to_fifteen_values },
   { 0, ASYM_MODE_LAST - 1, "AMOD", asym_mode_values },
+  { 0, 15, "MORF", morph_time_values },
   { 0, 0, "LOAD", NULL },  // voice presets (preset.h)
   { 0, 0, "SAVE", NULL },
   { 0, 0, "CAL.", NULL },
   { 0, 0, "ZERO", NULL },  // COARSE fully down = C (long press)
   { 0, 0, "    ", NULL },  // Placeholder for CV tester
   { 0, 0, "    ", NULL },  // Placeholder for marquee
-  { 0, 0, "LN12", NULL },  // Version string: MicroBraids-LNX step 12
+  { 0, 0, "LN13", NULL },  // Version string: MicroBraids-LNX step 13
 };
 
 /* static */
@@ -408,6 +417,7 @@ const Setting Settings::settings_order_[] = {
   SETTING_ASYM_MODE,
   SETTING_PRESET_SAVE,
   SETTING_PRESET_LOAD,
+  SETTING_MORPH_TIME,
   SETTING_META_MODULATION,
   SETTING_FILTER_TYPE,
   SETTING_COLOR_PATH,

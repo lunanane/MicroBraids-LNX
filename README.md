@@ -18,6 +18,7 @@ Firmware updates are in [firmware/](firmware).
 | COLOR knob + jack | colour | a **timbre/colour path**, chosen with `PATH`, kept inside each model's bass-safe range (filter `OFF`: TIMBRE and COLOR as stock) |
 | FM jack | pitch FM | **preset CV**: a saved preset loads when the CV comes back to where it was saved (`META` on: shape select, as stock); no longer moves the pitch |
 | Menu `SAVE`, `LOAD` | – | voice presets, 99 slots, see below |
+| Menu `MORF` | – | how long a preset recalled by CV glides in: `OFF`, 0.1–10 s (default 5 s) |
 | Menu `VCA` | envelope → VCA on/off | envelope → VCA **depth 0–15** |
 | Menu `ASYM` | (was `DRFT`, VCO drift) | amount 0–15 of the `AMOD` mode (0: the envelope reaches VCA and filter unchanged) |
 | Menu `AMOD` | – | how the envelope reaches VCA and filter: `LAG` (filter up to 25 ms late, rounded, on a contrast curve, full level kept: pressure first, then the wind), `SPLT` (VCA opens early and lingers, filter opens late and closes early), `WOBL` (3–9 Hz filter wobble), `SLOW` (0.1–0.8 s filter glide with a slow drift), `FLUT` (20–80 Hz flutter, a growl), `FOLD` (folded filter envelope), `STEP` (staircase, 16 to 2 steps), `INVR` (filter closes on the hit), `BALL` (VCA chops faster and faster, a bouncing ball) |
@@ -79,6 +80,11 @@ kept through firmware updates.
   preset loaded by CV is not saved as the power-on sound; one kept with
   `LOAD` is. With `META` on, the FM jack selects the shape and recall is off.
   `TDLY` delays the trigger, if a note should start after its preset loads.
+- Morph (`MORF`): a preset recalled by CV glides in. Its amounts (`FLT`,
+  `RESO`, `FM`, `COL`, `VCA`, `DRIV`, `SUB`, `ASYM`, `JITR`) move in a
+  straight line from where the sound is to the preset over the `MORF` time;
+  the switches (`WAVE`, `FILT`, `AMOD`, `PATH`, ...) change at once. A new
+  recall mid-glide starts from where the sound is. `LOAD` is always instant.
 
 ## Installing (audio update)
 

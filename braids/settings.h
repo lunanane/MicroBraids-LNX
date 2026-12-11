@@ -166,7 +166,8 @@ enum Setting {
   SETTING_DRIVE,  // likewise
   SETTING_SUB,  // likewise
   SETTING_ASYM_MODE,  // likewise
-  SETTING_LAST_EDITABLE_SETTING = SETTING_ASYM_MODE,
+  SETTING_MORPH_TIME,  // likewise
+  SETTING_LAST_EDITABLE_SETTING = SETTING_MORPH_TIME,
   
   // Not settings per-se, but used for menu display!
   SETTING_PRESET_LOAD,  // presets, see preset.h
@@ -208,12 +209,15 @@ struct SettingsData {
   int16_t parameter_cv_offset[2];
   uint16_t parameter_cv_scale[2];
   
-  // The last bytes of the marquee text hold the ASYM mode (step 8), the
-  // drive and sub level (step 6), the color path (step 5) and the envelope
-  // jitter depth (step 3), so the block keeps its size (and checksum) and
-  // the calibration survives the update. The marquee is five characters
-  // shorter (49 at most).
-  char marquee_text[50];
+  // The last bytes of the marquee text hold the morph time (step 13), the
+  // ASYM mode (step 8), the drive and sub level (step 6), the color path
+  // (step 5) and the envelope jitter depth (step 3), so the block keeps its
+  // size (and checksum) and the calibration survives the update. The
+  // marquee is six characters shorter (48 at most).
+  char marquee_text[49];
+  // Stored XOR kMorphTimeDefault: the byte was the marquee's terminator
+  // (always 0), so an updated module starts at the default, 5 s.
+  uint8_t morph_time;
   uint8_t asym_mode;
   uint8_t drive;
   uint8_t sub;
@@ -222,7 +226,8 @@ struct SettingsData {
   char magic_byte;
 };
 
-const size_t kMaxMarqueeLength = 49;
+const size_t kMaxMarqueeLength = 48;
+const uint8_t kMorphTimeDefault = 11;  // 5 s
 
 struct SettingMetadata {
   uint8_t min_value;
@@ -259,6 +264,7 @@ class Settings {
       case SETTING_DRIVE: return offsetof(SettingsData, drive);
       case SETTING_SUB: return offsetof(SettingsData, sub);
       case SETTING_ASYM_MODE: return offsetof(SettingsData, asym_mode);
+      case SETTING_MORPH_TIME: return offsetof(SettingsData, morph_time);
       default: return static_cast<size_t>(setting);
     }
   }
@@ -277,13 +283,17 @@ class Settings {
 
   void SetValue(Setting setting, uint8_t value) {
     uint8_t* data = static_cast<uint8_t*>(static_cast<void*>(&data_));
+    if (setting == SETTING_MORPH_TIME) {
+      value ^= kMorphTimeDefault;
+    }
     data[Offset(setting)] = value;
   }
   
   uint8_t GetValue(Setting setting) const {
     const uint8_t* data = static_cast<const uint8_t*>(
         static_cast<const void*>(&data_));
-    return data[Offset(setting)];
+    uint8_t value = data[Offset(setting)];
+    return setting == SETTING_MORPH_TIME ? value ^ kMorphTimeDefault : value;
   }
   
   inline MacroOscillatorShape shape() const {

@@ -15,6 +15,7 @@
 #include <stm32f10x_conf.h>
 
 #include "braids/preset.h"
+#include "braids/preset_morph.h"
 #include "braids/settings.h"
 
 using namespace braids;
@@ -213,6 +214,50 @@ int main() {
     tail_blank = tail_blank && preset_test_flash[i] == 0xff;
   }
   Check(tail_blank, "nothing written past slot 99");
+
+  // Morph: idle, the amounts follow the menu at once; after Start they
+  // glide in a straight line and land exactly on the preset after the MORF
+  // time; switches are not involved.
+  {
+    PresetMorph m;
+    Check(settings.GetValue(SETTING_MORPH_TIME) == 11, "MORF defaults to 5 s");
+    settings.SetValue(SETTING_FILTER_RESONANCE, 2);
+    settings.SetValue(SETTING_DRIVE, 15);
+    m.Init();
+    Check(m.value(MORPH_RESONANCE) == 2 << 8, "idle: follows the menu");
+    settings.SetValue(SETTING_FILTER_RESONANCE, 14);
+    settings.SetValue(SETTING_DRIVE, 0);
+    m.Start();
+    int32_t blocks = 5 * 4000;
+    int32_t worst = 0;
+    int32_t previous = m.value(MORPH_RESONANCE);
+    bool monotonic = true;
+    for (int32_t n = 1; n <= blocks; ++n) {
+      m.Process();
+      int32_t expected = (2 << 8) + (12 << 8) * n / blocks;
+      int32_t d = m.value(MORPH_RESONANCE) - expected;
+      if (d < 0) d = -d;
+      if (d > worst) worst = d;
+      monotonic = monotonic && m.value(MORPH_RESONANCE) >= previous &&
+          m.value(MORPH_DRIVE) <= (15 << 8);
+      previous = m.value(MORPH_RESONANCE);
+      if (n == blocks / 2) {
+        Check(m.value(MORPH_RESONANCE) > (7 << 8) &&
+              m.value(MORPH_RESONANCE) < (9 << 8), "halfway is halfway");
+      }
+    }
+    printf("morph: largest distance from the straight line %d / 3840\n",
+           worst);
+    Check(worst <= 2, "morph runs in a straight line");
+    Check(monotonic, "morph never turns back");
+    Check(m.value(MORPH_RESONANCE) == 14 << 8 && m.value(MORPH_DRIVE) == 0,
+          "morph lands exactly on the preset after 5 s");
+    settings.SetValue(SETTING_MORPH_TIME, 0);
+    settings.SetValue(SETTING_FILTER_RESONANCE, 3);
+    m.Start();
+    m.Process();
+    Check(m.value(MORPH_RESONANCE) == 3 << 8, "MORF OFF: at once");
+  }
 
   printf("%d erases\n", erases);
   failures += errors;
