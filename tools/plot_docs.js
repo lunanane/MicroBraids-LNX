@@ -38,8 +38,8 @@ const flt = readCsv('test_host/filter_response.csv');
 const shapes = readCsv('build/docs/shapes.csv');
 const glyphs = readCsv('build/docs/glyphs.csv');
 const scale = readCsv('build/docs/scale.csv');
-const stack = readCsv('build/docs/stack.csv');
-const amodShapes = readCsv('build/docs/amod.csv');
+const seq = readCsv('build/docs/seq.csv');
+const mglyphs = readCsv('build/docs/mglyphs.csv');
 
 const VERSION = (() => {
   const src = fs.readFileSync('braids/settings.cc', 'utf8');
@@ -67,6 +67,17 @@ const SLOT_TEXT = {
   RAND: 'A new organic contour at every strike: three swells of random height and length, falling.',
   GLTC: 'Glitch: the gate cut into nine random slices (some repeated, a stutter), each on or off, trending down.',
 };
+const STATE_TEXT = [
+  'A 0.2 s strike with a snap ("punch") right at the start.',
+  'A 0.35 s drum with a membrane-like punch.',
+  'A 0.7 s pluck.',
+  'A ring: an instant attack, a 2 s decay.',
+  'A bowed note: a soft 30 ms attack, a 1.75 s decay.',
+  'A swell: a slower attack, then the decay.',
+  'A pad: a slow attack and a 2.7 s decay.',
+  'A breath: a slow rise and fall.',
+  'A reverse swell, rising to a sudden end.',
+];
 const DRAWN = new Set(['BNCE', 'RAND', 'GLTC']);
 const AMODS = ['LAG', 'SPLT', 'WOBL', 'SLOW', 'FLUT', 'FOLD', 'STEP', 'INVR', 'BALL'];
 const AMOD_TEXT = {
@@ -90,7 +101,6 @@ const SEG = {
 };
 // Glyph 0xA1 + 3 * left + right (braids/resources/characters.py).
 const PLOT_GLYPHS = ['d', 'nk', 'nj', 'pl', 'pk', 'pj', 'gl', 'gk', 'a'];
-const PLOT_TIMES = [12, 160, 800, 2400, 6000].map(b => b / 4000);  // s
 function displaySvg(glyphIdx) {
   const w = 4 * 34 + 10, h = 58;
   let s = `<svg viewBox="0 0 ${w} ${h}" class="display" role="img" aria-label="module display">`;
@@ -152,44 +162,53 @@ const secTicks = (tmax, step) => {
 const legend = items => `<div class="legend">${items.map(([cls, text]) =>
   `<span><i class="sw ${cls}"></i>${text}</span>`).join('')}</div>`;
 
+// --- one envelope: a strike and the pattern on one time axis ------------
+const PATTERN = [0, 0.25, 0.5, 0.625, 0.75, 1.0, 1.5, 2.25];  // test_host/doc_data.cc
+const seqBy = groupBy(seq, r => `${r.id},${r.part}`);
+function envDiagram(id, name, sub, text, glyphIdx) {
+  const W = 940, H = 196, L = 40, R = 10, Tp = 26, B = 24, GAP = 34;
+  const SINGLE = 2.5, SEQ = 3.0;
+  const pps = (W - L - R - GAP) / (SINGLE + SEQ);
+  const x0 = L, x1 = L + SINGLE * pps + GAP;
+  const y = v => Tp + (1 - v / 65535) * (H - Tp - B);
+  let g = `<svg viewBox="0 0 ${W} ${H}" class="chart" role="img" aria-label="${name}: one strike and a note pattern">`;
+  for (const v of [0, 0.5, 1]) {
+    g += `<text x="${L - 6}" y="${y(v * 65535) + 4}" class="tick big" text-anchor="end">${v * 100}%</text>`;
+  }
+  const part = (xs, tmax, rows, title, step) => {
+    let p = '';
+    const X = t => xs + t * pps;
+    p += `<line x1="${X(0)}" y1="${y(65535)}" x2="${X(tmax)}" y2="${y(65535)}" class="grid"/>`;
+    p += `<line x1="${X(0)}" y1="${y(32768)}" x2="${X(tmax)}" y2="${y(32768)}" class="grid"/>`;
+    p += `<line x1="${X(0)}" y1="${y(0)}" x2="${X(tmax)}" y2="${y(0)}" class="axis"/>`;
+    p += `<text x="${X(0)}" y="14" class="tick big strong">${title}</text>`;
+    for (let t = 0; t <= tmax + 1e-9; t += step) {
+      const anchor = t === 0 ? 'start' : (t >= tmax - 1e-9 ? 'end' : 'middle');
+      p += `<line x1="${X(t)}" y1="${y(0)}" x2="${X(t)}" y2="${y(0) + 4}" class="axis"/>`;
+      p += `<text x="${X(t)}" y="${H - 5}" class="tick big" text-anchor="${anchor}">${+t.toFixed(2)} s</text>`;
+    }
+    const pts = thin(rows.map(r => [r.t, r.value]), 2 * tmax * pps);
+    p += `<polyline class="env thick" points="${pts.map(([t, v]) => `${X(t).toFixed(1)},${y(v).toFixed(1)}`).join(' ')}"/>`;
+    return { p, X };
+  };
+  const a = part(x0, SINGLE, seqBy.get(`${id},0`), 'one strike', 0.5);
+  const b = part(x1, SEQ, seqBy.get(`${id},1`), 'eight notes, JITR 6', 0.5);
+  g += a.p + b.p;
+  for (const t of PATTERN) {
+    const X = b.X(t);
+    g += `<line x1="${X}" y1="${y(65535)}" x2="${X}" y2="${y(0)}" class="probe"/>`;
+    g += `<path d="M ${X - 4} ${y(0) + 9} L ${X + 4} ${y(0) + 9} L ${X} ${y(0) + 2} z" class="hit"/>`;
+  }
+  g += '</svg>';
+  return `<figure class="panel envfig"><div class="envhead"><div><b class="ename">${name}</b>${sub ? `<span class="esub">${sub}</span>` : ''}
+<p class="etext">${text}</p></div>${displaySvg(glyphIdx)}</div>${g}</figure>`;
+}
+
 // --- envelopes: MRPH ---------------------------------------------------------
 const STEPS = 16;
-function envAt(rows, t) {
-  if (t > rows[rows.length - 1].t) return 0;
-  let best = rows[0];
-  for (const r of rows) if (Math.abs(r.t - t) < Math.abs(best.t - t)) best = r;
-  return best.env;
-}
-function mrphPanel(state) {
-  const k = state * STEPS / 8;
-  const clean = env.filter(r => r.knob === k && r.jitter === 0);
-  const series = [];
-  for (let strike = 0; strike < 6; ++strike) {
-    const rows = env.filter(r => r.knob === k && r.jitter === 1 && r.strike === strike);
-    if (rows.length) series.push({ cls: 'jit', pts: rows.filter((r, i) => i % 3 === 0).map(r => [r.t, r.env]) });
-  }
-  series.push({ cls: 'env', pts: clean.filter((r, i) => i % 2 === 0).map(r => [r.t, r.env]) });
-  const lv = PLOT_TIMES.map(t => { const v = envAt(clean, t) / 65535; return v > 0.6 ? 2 : (v > 0.15 ? 1 : 0); });
-  return `<figure class="panel"><figcaption><b>${STATES[state]}</b><span>FINE ${Math.round(state / 8 * 100)}%</span></figcaption>` +
-    chart({ tmax: 3, ticks: secTicks(3, 1), series, label: STATES[state] }) +
-    displaySvg([0, 1, 2, 3].map(i => 3 * lv[i] + lv[i + 1])) + '</figure>';
-}
 
 // --- envelopes: the shape slots ---------------------------------------------
 const byShape = groupBy(shapes, r => r.type);
-function slotPanel(type) {
-  const name = SLOTS[type];
-  const rows = byShape.get(type);
-  const strikes = groupBy(rows, r => r.strike);
-  const series = [];
-  for (let s = 1; s < 6; ++s) series.push({ cls: DRAWN.has(name) ? 'jit2' : 'jit', pts: strikes.get(s).map(r => [r.t, r.value]) });
-  series.push({ cls: 'env', pts: strikes.get(0).map(r => [r.t, r.value]) });
-  const g = glyphs.find(r => r.type === type);
-  const T = 0.5;
-  return `<figure class="panel"><figcaption><b>${name}</b>${DRAWN.has(name) ? '<span>new at every strike</span>' : ''}</figcaption>` +
-    chart({ tmax: 2, ticks: [[0, '0'], [T, 'T'], [2 * T, '2T'], [3 * T, '3T'], [4 * T, '4T']], series, label: name }) +
-    `<p class="cap">${SLOT_TEXT[name]}</p>` + displaySvg([g.g0, g.g1, g.g2, g.g3]) + '</figure>';
-}
 function scalePanels() {
   return [0.1, 0.5, 2.0].map(T => {
     const rows = scale.filter(r => r.seconds === T);
@@ -199,17 +218,27 @@ function scalePanels() {
     return `<figure class="panel"><figcaption><b>CLAP</b><span>T = ${T} s</span></figcaption>${chart({ tmax, ticks, series: [{ cls: 'env', pts }], label: 'CLAP at T ' + T })}</figure>`;
   }).join('');
 }
-function stackPanel() {
-  const pts = stack.map(r => [r.t, r.value]);
-  const hits = stack.filter(r => r.hit === 1).map(r => ({ t: r.t, cls: 'probe' }));
-  return `<figure class="panel wide"><figcaption><b>STAK</b><span>six hits 120 ms apart, a rest, a hit (T = 0.5 s)</span></figcaption>` +
-    chart({ W: 620, H: 130, tmax: 2.5, ticks: secTicks(2.5, 0.25), series: [{ cls: 'env', pts }], marks: hits, label: 'STAK accent stack' }) + '</figure>';
-}
 
 // --- jitter -------------------------------------------------------------------
+function jitterPanel(title, sets, tmax, ticks) {
+  const series = [];
+  sets.forEach(([cls, pts]) => series.push({ cls, pts }));
+  return `<figure class="panel"><figcaption><b>${title}</b></figcaption>${chart({ W: 440, H: 150, tmax, ticks, series, label: title })}</figure>`;
+}
 function jitterPanels() {
-  const drum = mrphPanel(1).replace('<b>DRUM</b>', '<b>MRPH: DRUM</b>');
-  return drum + slotPanel(1) + slotPanel(4);
+  const sets = [];
+  const k = 1 * STEPS / 8;
+  for (let strike = 0; strike < 6; ++strike) {
+    const rows = env.filter(r => r.knob === k && r.jitter === 1 && r.strike === strike);
+    if (rows.length) sets.push(['jit', rows.map(r => [r.t, r.env])]);
+  }
+  sets.push(['env thick', env.filter(r => r.knob === k && r.jitter === 0).map(r => [r.t, r.env])]);
+  const p = groupBy(byShape.get(1), r => r.strike);
+  const sets2 = [];
+  for (let i = 1; i < 6; ++i) sets2.push(['jit', p.get(i).map(r => [r.t, r.value])]);
+  sets2.push(['env thick', p.get(0).map(r => [r.t, r.value])]);
+  return jitterPanel('MRPH, DRUM', sets, 0.6, secTicks(0.6, 0.1)) +
+    jitterPanel('PNCH, T = 0.5 s', sets2, 1.2, secTicks(1.2, 0.2));
 }
 
 // --- AMOD ---------------------------------------------------------------------
@@ -225,27 +254,9 @@ function amodPanel(mode) {
     { cls: 'vca', pts: full.map(r => [t(r), r.vca]) },
   ];
   return `<figure class="panel"><figcaption><b>${AMODS[mode]}</b></figcaption>` +
-    chart({ tmax: 0.8, ticks: secTicks(0.8, 0.2), series, label: 'AMOD ' + AMODS[mode] }) +
+    chart({ W: 440, H: 140, tmax: 0.8, ticks: secTicks(0.8, 0.1), series, label: 'AMOD ' + AMODS[mode] }) +
     `<p class="cap">${AMOD_TEXT[AMODS[mode]]}</p></figure>`;
 }
-const amodShapeBy = groupBy(amodShapes, r => `${r.shape},${r.mode}`);
-function amodMatrix() {
-  const shapesShown = [1, 9, 7];  // PNCH, HUMP, GATE
-  let s = '<div class="matrix"><div></div>' + shapesShown.map(t => `<div class="mhead">${SLOTS[t]}</div>`).join('');
-  for (let mode = 0; mode < AMODS.length; ++mode) {
-    s += `<div class="mrow">${AMODS[mode]}</div>`;
-    for (const type of shapesShown) {
-      const rows = amodShapeBy.get(`${type},${mode}`);
-      s += '<div class="cell">' + chart({ W: 200, H: 62, tmax: 1, ticks: [], label: `${AMODS[mode]} on ${SLOTS[type]}`, series: [
-        { cls: 'src', pts: rows.map(r => [r.t, r.env]) },
-        { cls: 'flt', pts: rows.map(r => [r.t, r.filter]) },
-        { cls: 'vca', pts: rows.map(r => [r.t, r.vca]) },
-      ] }) + '</div>';
-    }
-  }
-  return s + '</div>';
-}
-
 // --- filter -------------------------------------------------------------------
 function filterPanel(type) {
   const W = 300, H = 170;
@@ -477,8 +488,16 @@ figcaption { font-size: 13px; margin-bottom: 2px; } figcaption span { color: var
 .seg-off { stroke: var(--seg-off); stroke-width: 3.2; stroke-linecap: round; }
 .axis { stroke: var(--muted); stroke-width: 1; } .grid { stroke: var(--line); stroke-width: 1; }
 .probe { stroke: var(--probe); stroke-width: 1; stroke-dasharray: 2 3; }
-.tick { fill: var(--muted); font-size: 10px; }
+.tick { fill: var(--muted); font-size: 11px; }
 .env { fill:none; stroke: var(--env); stroke-width: 1.8; stroke-linejoin: round; }
+.env.thick { stroke-width: 2.2; }
+.hit { fill: var(--probe); }
+.tick.big { font-size: 12px; } .tick.strong { fill: var(--fg); font-weight: 600; }
+.envfig { margin: 12px 0; padding: 10px 14px 8px; }
+.envhead { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.envhead .display { margin: 0; flex: none; width: 110px; }
+.ename { font-size: 18px; letter-spacing: 0.02em; } .esub { color: var(--muted); font-size: 13px; margin-left: 10px; }
+.etext { margin: 2px 0 4px; font-size: 14px; }
 .jit { fill:none; stroke: var(--jit); stroke-width: 1; }
 .jit2 { fill:none; stroke: var(--jit2); stroke-width: 1; }
 .src { fill:none; stroke: var(--src); stroke-width: 1.2; stroke-dasharray: 3 2; }
@@ -561,8 +580,11 @@ ${flowSvg()}
 ("punch") at the start, a drum, a 0.7 s pluck, then rings, bowed and swelling notes and pads that decay for 1.3–2.7 s,
 a breath and a reverse swell. Between the states it morphs smoothly. Below each plot: what the display shows while you turn
 FINE, sampled at 3 ms, 40 ms, 0.2 s, 0.6 s and 1.5 s.</p>
-${legend([['env', 'envelope'], ['jit', 'six strikes at JITR 15']])}
-<div class="grid3">${STATES.map((_, i) => mrphPanel(i)).join('')}</div>
+<p>Each diagram: on the left one strike; on the right the same envelope played as eight notes (eighths at 120 BPM, a
+sixteenth run, then space; the triangles are the triggers) at the default JITR 6. A new note restarts the envelope from where
+it is, so fast notes overlap smoothly.</p>
+${STATES.map((n, i) => envDiagram(i, n, `MRPH · FINE ${Math.round(i / 8 * 100)}%`, STATE_TEXT[i],
+  [0, 1, 2, 3].map(j => mglyphs[i]['g' + j]))).join('')}
 
 <h2 id="slots">The envelope slots (ENV)</h2>
 <p>The other fifteen slots are shapes made of segments, like breakpoint envelopes: each segment runs from where the envelope is
@@ -570,18 +592,15 @@ to a level, over a time, along a curve. Ideas from the Xaoc Devices Zadar (bounc
 glitch shapes) and the WMD Javelin (a hold at the top for punch, accents stacking up, looping), and a few of our own.</p>
 <p>FINE sets the time scale T from 8 ms to 6 s, live, also during a note. Plotted here at T = 0.5 s. A few parts keep fixed
 times (a clap's spacing, a punch's hold), so a shape keeps its character at any T. The display draws the shape at T/32, T/4,
-T/2, T and 2 T.</p>
-${legend([['env', 'the shape'], ['jit', 'five strikes at JITR 15'], ['jit2', 'five more strikes (drawn anew each time)']])}
-<div class="grid3">${SLOTS.slice(1).map((_, i) => slotPanel(i + 1)).join('')}</div>
+T/2, T and 2 T. The diagrams are laid out as for MRPH: one strike, then eight notes at JITR 6.</p>
+${SLOTS.slice(1).map((n, i) => { const g = glyphs.find(r => r.type === i + 1);
+  return envDiagram(9 + i, n, `ENV slot ${i + 2} · T = 0.5 s${DRAWN.has(n) ? ' · drawn anew at every strike' : ''}`,
+    SLOT_TEXT[n], [g.g0, g.g1, g.g2, g.g3]); }).join('')}
 
 <h3>FINE scales the shape, not its character</h3>
 <p>CLAP at three settings of FINE: the tail follows T, the four hits stay 9 ms apart.</p>
 <div class="grid3">${scalePanels()}</div>
 
-<h3>STAK: accents stack up</h3>
-<p>A hit that comes while the last one still sounds (above 10%) climbs a rung: 55, 70, 85, 100%. Fast notes build up,
-like an accented acid line. After a rest the next hit starts at the bottom again.</p>
-${stackPanel()}
 
 <h2 id="jitter">Jitter (JITR)</h2>
 <p><code>JITR</code> (0–15, default 6) makes each strike a little different, like a hand on a drum. Nothing changes the
@@ -593,21 +612,17 @@ state, half on a state.</td></tr>
 <tr><td>Shape slots</td><td>the level, up to 30% softer, and the time scale, ±20%. <code>BNCE</code>, <code>RAND</code> and
 <code>GLTC</code> are also drawn anew at every strike, with or without jitter.</td></tr>
 </table>
-${legend([['env', 'no jitter'], ['jit', 'strikes at JITR 15'], ['jit2', 'strikes of a drawn shape']])}
-<div class="grid3">${jitterPanels()}</div>
+${legend([['env', 'no jitter'], ['jit', 'six strikes at JITR 15']])}
+<div class="grid2">${jitterPanels()}</div>
 
 <h2 id="amod">AMOD and ASYM</h2>
 <p><code>AMOD</code> picks how the envelope reaches the VCA and the filter; <code>ASYM</code> (0–15) is how much. At ASYM 0
-every mode passes the envelope through unchanged. AMOD works on every <code>ENV</code> slot.
-The plots: two DRUM strikes (MRPH).</p>
+every mode passes the envelope through unchanged. AMOD works on every <code>ENV</code> slot, and each mode reacts to the
+shape it gets: LAG and SLOW smear a punch but follow a gate, FOLD turns one swell into several, STEP turns a gate into a
+plateau. The plots: two DRUM strikes (MRPH).</p>
 ${legend([['src', 'the envelope'], ['vca', 'VCA, ASYM 15'], ['flt', 'filter, ASYM 15'], ['flt-half', 'filter, ASYM 8']])}
-<div class="grid3">${AMODS.map((_, i) => amodPanel(i)).join('')}</div>
+<div class="grid2">${AMODS.map((_, i) => amodPanel(i)).join('')}</div>
 
-<h3>AMOD on different envelopes</h3>
-<p>The same nine modes at ASYM 15 on three slots (T = 0.5 s, the first second). A mode reacts to the shape: LAG and SLOW
-smear a punch but follow a gate, FOLD turns a swell into several, STEP turns a gate into a plateau.</p>
-${legend([['src', 'the envelope'], ['vca', 'VCA'], ['flt', 'filter']])}
-${amodMatrix()}
 
 <h2 id="filter">Filter, drive and sub</h2>
 <p>The filter sits after the oscillator (and after <code>BITS</code>/<code>RATE</code>), before the VCA. <code>LP12</code>,

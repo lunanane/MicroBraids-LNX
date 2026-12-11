@@ -7,16 +7,18 @@
 //   shapes.csv   type,strike,t,value   every slot but MRPH at T = 0.5 s;
 //                strike 0 without jitter, 1..5 at JITR 15
 //   scale.csv    fine,t,value          CLAP at three T (fixed clap spacing)
-//   stack.csv    t,value               STAK, hits 120 ms apart, a rest, a hit
-//   amod.csv     shape,mode,t,env,vca,filter   AMOD at ASYM 15 on PNCH,
-//                HUMP and GATE (T = 0.5 s), one strike
 //   glyphs.csv   type,g0,g1,g2,g3      the display's plot at T = 0.5 s
+//   seq.csv      id,part,t,value       every envelope (id 0..8: the MRPH
+//                states, 9..23: the slots PNCH..GLTC at T = 0.5 s): part 0
+//                one strike, part 1 the note pattern kPattern at JITR 6
+//   mglyphs.csv  state,g0,g1,g2,g3     the display's plot of the MRPH states
 
 #include <cstdio>
 #include <cstdlib>
 
 #include "braids/envelope_shapes.h"
 #include "braids/asym.h"
+#include "braids/envelope_morph.h"
 
 using namespace braids;
 
@@ -29,6 +31,62 @@ static int32_t FineFor(float seconds) {
     if (d < best_d) { best_d = d; best = f; }
   }
   return best;
+}
+
+// The note pattern of the sequences, in seconds: eighths at 120 BPM, a
+// sixteenth run, then space.
+const float kPattern[8] = { 0.0f, 0.25f, 0.5f, 0.625f, 0.75f, 1.0f, 1.5f, 2.25f };
+const uint32_t kSingle = 10000;  // 2.5 s
+const uint32_t kSequence = 12000;  // 3 s
+const uint16_t kJitr6 = 6 * 4369;
+
+static void WriteSequences(uint32_t t) {
+  FILE* f = fopen("build/docs/seq.csv", "w");
+  fprintf(f, "id,part,t,value\n");
+  FILE* g = fopen("build/docs/mglyphs.csv", "w");
+  fprintf(g, "state,g0,g1,g2,g3\n");
+  const int last = kNumEnvelopeKnots - 1;
+  for (int id = 0; id < 24; ++id) {
+    for (int part = 0; part < 2; ++part) {
+      Envelope m;
+      m.Init();
+      EnvelopeShapes e;
+      e.Init();
+      EnvelopeMorph morph;
+      ComputeEnvelopeMorph(id < 9 ? id * 65535 / last : 0, &morph);
+      uint16_t jitter = part ? kJitr6 : 0;
+      // As braids.cc: MRPH weighs JITR by where FINE sits.
+      m.UpdateMorph(morph.attack, morph.decay, morph.attack_curve,
+                    morph.decay_curve, morph.attack_s, morph.punch,
+                    jitter * morph.jitter_zone >> 8);
+      EnvelopeType type = static_cast<EnvelopeType>(id < 9 ? 1 : id - 8);
+      if (id < 9 && part == 0) {
+        static const uint16_t kTimes[5] = { 12, 160, 800, 2400, 6000 };
+        int level[5];
+        for (int i = 0; i < 5; ++i) {
+          uint16_t v = m.Preview(kTimes[i]);
+          level[i] = v > 39321 ? 2 : (v > 9830 ? 1 : 0);
+        }
+        fprintf(g, "%d,%d,%d,%d,%d\n", id, 3 * level[0] + level[1],
+                3 * level[1] + level[2], 3 * level[2] + level[3],
+                3 * level[3] + level[4]);
+      }
+      uint32_t length = part ? kSequence : kSingle;
+      for (uint32_t n = 0, h = 0; n < length; ++n) {
+        bool hit = part
+            ? (h < 8 && n == static_cast<uint32_t>(kPattern[h] * 4000 + 0.5f))
+            : n == 0;
+        if (hit) {
+          ++h;
+          if (id < 9) m.Trigger(); else e.Trigger(type, jitter);
+        }
+        int v = id < 9 ? m.Render() : e.Render(t);
+        if (n % 4 == 0) fprintf(f, "%d,%d,%.4f,%d\n", id, part, n / 4000.0, v);
+      }
+    }
+  }
+  fclose(f);
+  fclose(g);
 }
 
 int main() {
@@ -88,46 +146,7 @@ int main() {
   }
   fclose(f);
 
-  f = fopen("build/docs/stack.csv", "w");
-  fprintf(f, "t,value,hit\n");
-  {
-    EnvelopeShapes e;
-    e.Init();
-    const uint32_t kHits[7] = { 0, 480, 960, 1440, 1920, 2400, 8000 };
-    for (uint32_t n = 0, h = 0; n < 10000; ++n) {
-      int hit = 0;
-      if (h < 7 && n == kHits[h]) {
-        e.Trigger(ENV_STACK, 0);
-        ++h;
-        hit = 1;
-      }
-      int v = e.Render(t);
-      if (n % 4 == 0 || hit) fprintf(f, "%.4f,%d,%d\n", n / 4000.0, v, hit);
-    }
-  }
-  fclose(f);
-
-  f = fopen("build/docs/amod.csv", "w");
-  fprintf(f, "shape,mode,t,env,vca,filter\n");
-  const EnvelopeType kShapes[3] = { ENV_PUNCH, ENV_HUMP, ENV_GATE };
-  for (int s = 0; s < 3; ++s) {
-    for (int mode = 0; mode < ASYM_MODE_LAST; ++mode) {
-      EnvelopeShapes e;
-      e.Init();
-      AsymShaper shaper;
-      e.Trigger(kShapes[s], 0);
-      shaper.Trigger();
-      for (uint32_t n = 0; n < t * 2; ++n) {
-        uint16_t y = e.Render(t);
-        uint16_t v, fl;
-        shaper.Process(y, 15 << 8, static_cast<AsymMode>(mode), &v, &fl);
-        if (n % 4 == 0) {
-          fprintf(f, "%d,%d,%.4f,%d,%d,%d\n", kShapes[s], mode, n / 4000.0, y, v, fl);
-        }
-      }
-    }
-  }
-  fclose(f);
-  printf("wrote docs/data\n");
+  WriteSequences(t);
+  printf("wrote build/docs\n");
   return 0;
 }
