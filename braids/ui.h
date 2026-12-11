@@ -46,7 +46,7 @@ enum UiMode {
   MODE_CALIBRATION_STEP_1,
   MODE_CALIBRATION_STEP_2,
   MODE_MARQUEE_EDITOR,
-  MODE_PRESET_LOAD,  // turning auditions the saved presets
+  MODE_PRESET_LOAD,  // turning picks a saved preset, a click loads it
   MODE_PRESET_SAVE  // turning picks the slot
 };
 

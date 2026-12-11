@@ -180,13 +180,6 @@ int main() {
   Feed(3010, 10, &loads);
   Check(IsVoice(3), "a slow ramp ends on 71");
 
-  // LOAD menu: audition, then cancel.
-  SetVoice(8);
-  presets.Backup();
-  presets.Load(0);
-  presets.Load(70);
-  presets.Restore();
-  Check(IsVoice(8), "cancel restores the sound before LOAD");
   // Brightness is not part of a preset.
   settings.SetValue(SETTING_BRIGHTNESS, 1);
   presets.Load(0);

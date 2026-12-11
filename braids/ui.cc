@@ -257,12 +257,8 @@ void Ui::OnLongClick() {
       }
       break;
 
-    case MODE_PRESET_LOAD:  // cancel: back to the sound before LOAD
-      presets.Restore();
-      mode_ = MODE_MENU;
-      break;
-
-    case MODE_PRESET_SAVE:  // cancel
+    case MODE_PRESET_LOAD:  // cancel: nothing loaded
+    case MODE_PRESET_SAVE:  // cancel: nothing saved
       mode_ = MODE_MENU;
       break;
     
@@ -313,8 +309,6 @@ void Ui::OnClick() {
         if (slot == kNoPreset) {
           ShowMessage("NONE");
         } else {
-          presets.Backup();
-          presets.Load(slot);
           preset_slot_ = slot;
           mode_ = MODE_PRESET_LOAD;
         }
@@ -331,8 +325,10 @@ void Ui::OnClick() {
       }
       break;
 
-    case MODE_PRESET_LOAD:  // keep it, also after a power cycle
+    case MODE_PRESET_LOAD:  // load it, kept also after a power cycle
+      presets.Load(preset_slot_);
       settings.Save();
+      ShowMessage("L OK");
       mode_ = MODE_MENU;
       break;
 
@@ -385,8 +381,7 @@ void Ui::OnIncrement(const Event& e) {
       {
         int16_t slot = presets.Next(preset_slot_, e.data > 0 ? 1 : -1);
         if (slot != kNoPreset) {
-          preset_slot_ = slot;
-          presets.Load(slot);
+          preset_slot_ = slot;  // loaded on click
         }
       }
       break;

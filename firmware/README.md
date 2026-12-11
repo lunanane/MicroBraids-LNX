@@ -19,6 +19,7 @@ README); the `.bin` is the same firmware for an ST-Link at `0x08004000`.
 | [step12](step12) | see git log | `ubraids-step12.wav`; `ubraids-step12-profile.wav` with the load display |
 | [step13](step13) | see git log | `ubraids-step13.wav`; `ubraids-step13-profile.wav` with the load display |
 | [step14](step14) | see git log | `ubraids-step14.wav`; `ubraids-step14-profile.wav` with the load display |
+| [step15](step15) | see git log | `ubraids-step15.wav`; `ubraids-step15-profile.wav` with the load display |
 
 **step1:** pitch always snapped to semitones; FINE = envelope morph
 ([shapes](step1/step1-envelope-morph.png)); menu `VCA` = depth 0–15, `ASYM` added,
@@ -181,3 +182,13 @@ its peak, ends or loops without a jump, the display's preview matches the
 sound exactly; `STAK` climbs and resets; `LOOP` keeps time). Block-rate
 envelope code is built for size. The marquee is 47 characters at most. The
 menu's version entry reads `LN14`. Not yet tested on hardware.
+
+**step15:** `LOAD` loads only on a click: turning picks the slot without
+changing the sound, a click loads it (`L OK`) and goes back to the menu, a
+long press leaves without loading. `SAVE` as before: a click saves and goes
+back to the menu, a long press leaves without saving. New: the manual,
+[docs/index.html](../docs/index.html) and
+[docs/MicroBraids-LNX.pdf](../docs/MicroBraids-LNX.pdf), every plot drawn
+from the firmware's code (`node tools/plot_docs.js`). The menu's version
+entry reads `LN15`. Settings and presets carry over. Not yet tested on
+hardware.

@@ -407,7 +407,7 @@ const SettingMetadata Settings::metadata_[] = {
   { 0, 0, "ZERO", NULL },  // COARSE fully down = C (long press)
   { 0, 0, "    ", NULL },  // Placeholder for CV tester
   { 0, 0, "    ", NULL },  // Placeholder for marquee
-  { 0, 0, "LN14", NULL },  // Version string: MicroBraids-LNX step 14
+  { 0, 0, "LN15", NULL },  // Version string: MicroBraids-LNX step 15
 };
 
 /* static */

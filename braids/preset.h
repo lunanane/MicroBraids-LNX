@@ -74,10 +74,6 @@ class Presets {
   // same CV lets go of it. Returns whether it was tied to the CV.
   bool Save(int16_t slot, int16_t fm_cv);
 
-  // The settings as they were before the LOAD menu started auditioning.
-  void Backup();
-  void Restore();
-
   // Called once per block with the FM jack's ADC code. When the CV settles
   // near a saved preset's CV (and it is not the preset the CV last loaded),
   // that preset loads. Returns the slot loaded, or kNoPreset.
@@ -92,8 +88,6 @@ class Presets {
   // The preset matching fm_cv, or kNoPreset.
   int16_t Match(int16_t fm_cv) const;
 
-  uint8_t backup_[kPresetPackedBytes];
-  int16_t backup_slot_;
   int16_t last_loaded_;
   int16_t cv_anchor_;
   uint8_t cv_settle_;

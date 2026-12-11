@@ -6,7 +6,9 @@ by Émilie Gillet ([pichenettes/eurorack](https://github.com/pichenettes/eurorac
 MIT licence) and runs on any hardware that runs stock Braids. No hardware
 modifications are needed.
 
-Firmware updates are in [firmware/](firmware).
+Firmware updates are in [firmware/](firmware). The manual, with plots of every
+envelope, AMOD mode and filter: [docs/index.html](docs/index.html)
+([PDF](docs/MicroBraids-LNX.pdf)).
 
 ## What is different from stock Braids
 
@@ -97,9 +99,9 @@ kept through firmware updates.
   dialled in with `LOAD` only. A CV belongs to one preset: saving another one
   at the same CV takes it over. While `SAVE` is open, the CV does not load
   anything, so you can set it up first.
-- `LOAD`: click, turn through the saved presets, hearing each one (`L 12`;
-  `L=12` is tied to a CV), click to keep it, long press to go back to the
-  sound you had.
+- `LOAD`: click, turn to a saved preset (`L 12`; `L=12` is tied to a CV;
+  turning does not change the sound), click to load it (`L OK`, back to the
+  menu), long press to leave without loading.
 - CV recall: the CV must stay still for 1 ms; it then loads the preset saved
   nearest to it (within 24 of the input's 4096 steps: about 60 mV if the jack
   spans ±5 V with the FM knob fully clockwise), and the

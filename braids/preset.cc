@@ -131,16 +131,6 @@ void Presets::Load(int16_t slot) {
   last_loaded_ = slot;
 }
 
-void Presets::Backup() {
-  PackSettings(backup_);
-  backup_slot_ = last_loaded_;
-}
-
-void Presets::Restore() {
-  UnpackSettings(backup_);
-  last_loaded_ = backup_slot_;
-}
-
 /* static */
 void Presets::Write(int16_t slot, const PresetRecord& r) {
   uint32_t address = kPresetBase + slot * sizeof(PresetRecord);
