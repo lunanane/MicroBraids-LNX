@@ -38,6 +38,7 @@
 #include "braids/drivers/internal_adc.h"
 #include "braids/drivers/system.h"
 #include "braids/envelope.h"
+#include "braids/envelope_shapes.h"
 #include "braids/envelope_morph.h"
 #include "braids/asym.h"
 #include "braids/param_window.h"
@@ -65,7 +66,8 @@ const size_t kBlockSize = 24;
 
 MacroOscillator osc;
 AnalogOscillator sub_osc;  // menu SUB: a sine one octave down
-Envelope envelope;
+Envelope envelope;  // ENV MRPH: the nine states on FINE
+EnvelopeShapes env_shapes;  // the other ENV slots
 Filter filter;
 Adc adc;
 Dac dac;
@@ -219,6 +221,7 @@ COLD void Init() {
   current_sample = 0;
   
   envelope.Init();
+  env_shapes.Init();
   sub_osc.Init();
   sub_osc.set_shape(OSC_SHAPE_SINE);
   filter.Init();
@@ -345,11 +348,17 @@ int32_t FilterCutoff(int32_t knob, uint32_t envelope, int32_t pitch,
 // The envelope drawn on the display as a 5-point line plot, at 3 ms,
 // 40 ms, 0.2 s, 0.6 s and 1.5 s (log time, so length shows as well as shape),
 // each point at one of three heights. Glyphs 0xA1 + 3 * left + right.
-COLD void EnvelopePlot(char* text) {
+COLD void EnvelopePlot(char* text, int32_t fine) {
+  // MRPH: at 3 ms, 40 ms, 0.2 s, 0.6 s, 1.5 s. The other slots: at T/32,
+  // T/4, T/2, T and 2 T, T set by FINE.
   static const uint16_t kTimes[5] = { 12, 160, 800, 2400, 6000 };
+  static const uint8_t kFractions[5] = { 1, 8, 16, 32, 64 };  // in T/32
+  EnvelopeType type = settings.env_type();
+  uint32_t t = EnvelopeTime(fine);
   uint8_t level[5];
   for (int i = 0; i < 5; ++i) {
-    uint16_t v = envelope.Preview(kTimes[i]);
+    uint16_t v = type == ENV_MORPH ? envelope.Preview(kTimes[i])
+        : env_shapes.Preview(t * kFractions[i] >> 5, t);
     level[i] = v > 39321 ? 2 : (v > 9830 ? 1 : 0);  // 60%, 15%
   }
   for (int i = 0; i < 4; ++i) {
@@ -426,7 +435,7 @@ void UpdateInfoDisplay(int32_t fine, int32_t knob, int32_t note_pitch,
   char text[4];
   if (fine - shown_fine > 1024 || shown_fine - fine > 1024) {
     shown_fine = fine;
-    EnvelopePlot(text);
+    EnvelopePlot(text, fine);
     ui.ShowInfo(text);
   } else if (filter_type != FILTER_OFF &&
              (knob - shown_knob > 384 || shown_knob - knob > 384)) {
@@ -475,10 +484,26 @@ void RenderBlock() {
   // JITR depth 0..15, weighted by where FINE sits between two states.
   uint32_t jitter = (preset_morph.value(MORPH_JITTER) * 4369 >> 8) *
       morph.jitter_zone >> 8;
-  envelope.UpdateMorph(
-      morph.attack, morph.decay, morph.attack_curve, morph.decay_curve,
-      morph.attack_s, morph.punch, jitter);
-  uint32_t ad_value = envelope.Render();
+  // ENV: MRPH is the morph above; the other slots are shapes with their
+  // time scale T on FINE (envelope_shapes.h). A new slot is built at once,
+  // for the display's preview.
+  EnvelopeType env_type = settings.env_type();
+  static EnvelopeType built_type = ENV_MORPH;
+  if (env_type != built_type) {
+    built_type = env_type;
+    if (env_type != ENV_MORPH) {
+      env_shapes.Build(env_type);
+    }
+  }
+  uint32_t ad_value;
+  if (env_type == ENV_MORPH) {
+    envelope.UpdateMorph(
+        morph.attack, morph.decay, morph.attack_curve, morph.decay_curve,
+        morph.attack_s, morph.punch, jitter);
+    ad_value = envelope.Render();
+  } else {
+    ad_value = env_shapes.Render(EnvelopeTime(fine));
+  }
   uint16_t vca_env;
   uint16_t filter_env_16;
   asym_shaper.Process(
@@ -575,7 +600,12 @@ void RenderBlock() {
 
   if (trigger_flag) {
     osc.Strike();
-    envelope.Trigger();
+    if (env_type == ENV_MORPH) {
+      envelope.Trigger();
+    } else {
+      // The full JITR depth: the shapes have no states to weigh it by.
+      env_shapes.Trigger(env_type, preset_morph.value(MORPH_JITTER) * 4369 >> 8);
+    }
     asym_shaper.Trigger();
     ui.StepMarquee();
     trigger_flag = false;

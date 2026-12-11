@@ -34,6 +34,7 @@
 #include "stmlib/stmlib.h"
 
 #include "braids/asym.h"
+#include "braids/envelope_shapes.h"
 
 namespace braids {
 
@@ -167,7 +168,8 @@ enum Setting {
   SETTING_SUB,  // likewise
   SETTING_ASYM_MODE,  // likewise
   SETTING_MORPH_TIME,  // likewise
-  SETTING_LAST_EDITABLE_SETTING = SETTING_MORPH_TIME,
+  SETTING_ENV_TYPE,  // likewise
+  SETTING_LAST_EDITABLE_SETTING = SETTING_ENV_TYPE,
   
   // Not settings per-se, but used for menu display!
   SETTING_PRESET_LOAD,  // presets, see preset.h
@@ -209,12 +211,14 @@ struct SettingsData {
   int16_t parameter_cv_offset[2];
   uint16_t parameter_cv_scale[2];
   
-  // The last bytes of the marquee text hold the morph time (step 13), the
-  // ASYM mode (step 8), the drive and sub level (step 6), the color path
-  // (step 5) and the envelope jitter depth (step 3), so the block keeps its
-  // size (and checksum) and the calibration survives the update. The
-  // marquee is six characters shorter (48 at most).
-  char marquee_text[49];
+  // The last bytes of the marquee text hold the envelope slot (step 14),
+  // the morph time (step 13), the ASYM mode (step 8), the drive and sub
+  // level (step 6), the color path (step 5) and the envelope jitter depth
+  // (step 3), so the block keeps its size (and checksum) and the
+  // calibration survives the update. The marquee is seven characters
+  // shorter (47 at most).
+  char marquee_text[48];
+  uint8_t env_type;
   // Stored XOR kMorphTimeDefault: the byte was the marquee's terminator
   // (always 0), so an updated module starts at the default, 5 s.
   uint8_t morph_time;
@@ -226,7 +230,7 @@ struct SettingsData {
   char magic_byte;
 };
 
-const size_t kMaxMarqueeLength = 48;
+const size_t kMaxMarqueeLength = 47;
 const uint8_t kMorphTimeDefault = 11;  // 5 s
 
 struct SettingMetadata {
@@ -265,6 +269,7 @@ class Settings {
       case SETTING_SUB: return offsetof(SettingsData, sub);
       case SETTING_ASYM_MODE: return offsetof(SettingsData, asym_mode);
       case SETTING_MORPH_TIME: return offsetof(SettingsData, morph_time);
+      case SETTING_ENV_TYPE: return offsetof(SettingsData, env_type);
       default: return static_cast<size_t>(setting);
     }
   }
@@ -326,6 +331,10 @@ class Settings {
 
   inline AsymMode asym_mode() const {
     return static_cast<AsymMode>(data_.asym_mode);
+  }
+
+  inline EnvelopeType env_type() const {
+    return static_cast<EnvelopeType>(data_.env_type);
   }
 
   inline uint8_t drive() const {

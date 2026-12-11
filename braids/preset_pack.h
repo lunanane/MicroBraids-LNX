@@ -65,9 +65,10 @@ const uint8_t kPresetBits[] = {
   4,  // SUB
   5,  // AMOD (0..8)
   0,  // MORF: not stored (how presets arrive is not part of a voice)
+  4,  // ENV (0..15)
 };
 const uint8_t kPresetNumSettings = sizeof(kPresetBits);
-const uint8_t kPresetPackedBytes = 12;  // 96 bits, 86 used
+const uint8_t kPresetPackedBytes = 12;  // 96 bits, 90 used
 
 // One preset in flash, 16 bytes, written as half-words.
 struct PresetRecord {

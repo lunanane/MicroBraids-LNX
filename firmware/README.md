@@ -18,6 +18,7 @@ README); the `.bin` is the same firmware for an ST-Link at `0x08004000`.
 | [step11](step11) | see git log | `ubraids-step11.wav`; `ubraids-step11-profile.wav` with the load display |
 | [step12](step12) | see git log | `ubraids-step12.wav`; `ubraids-step12-profile.wav` with the load display |
 | [step13](step13) | see git log | `ubraids-step13.wav`; `ubraids-step13-profile.wav` with the load display |
+| [step14](step14) | see git log | `ubraids-step14.wav`; `ubraids-step14-profile.wav` with the load display |
 
 **step1:** pitch always snapped to semitones; FINE = envelope morph
 ([shapes](step1/step1-envelope-morph.png)); menu `VCA` = depth 0–15, `ASYM` added,
@@ -164,3 +165,19 @@ has 1.25 ms instead of 0.75 ms to catch up. Flash: the menu, settings,
 presets and drivers are built for size (-Os), about 1.7 KB more room. The
 marquee is 48 characters at most. The menu's version entry reads `LN13`.
 Not yet tested on hardware.
+
+**step14:** 16 envelope slots. New menu entry `ENV` (after `SUB`): `MRPH` is
+the FINE morph as before (the default, so nothing changes until you pick
+another slot); `PNCH`, `STAK`, `CLAP`, `BNCE`, `GHST`, `BLOM`, `GATE`,
+`BELL`, `HUMP`, `SWEL`, `STRS`, `VIBE`, `LOOP`, `RAND`, `GLTC` are shapes
+made of segments (ideas from the Xaoc Devices Zadar: bounces, staircases,
+ratchet-like claps, random and glitch shapes drawn anew at each strike; and
+from the WMD Javelin: a hold at the top for punch, accents stacking up on fast
+notes, looping), with FINE as their time scale (8 ms - 6 s). `AMOD`, `ASYM`
+and `JITR` act on all of them; the display draws the chosen shape. `ENV` is
+stored in presets and switches at once on recall. Checks:
+`test_host/env_shapes_test.cc` (every shape at three T: starts silent, reaches
+its peak, ends or loops without a jump, the display's preview matches the
+sound exactly; `STAK` climbs and resets; `LOOP` keeps time). Block-rate
+envelope code is built for size. The marquee is 47 characters at most. The
+menu's version entry reads `LN14`. Not yet tested on hardware.

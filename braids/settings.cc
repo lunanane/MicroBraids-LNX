@@ -71,6 +71,7 @@ const SettingsData kInitSettings = {
   { 0, 0 },
   { 32768, 32768 },
   "GREETINGS FROM MUTABLE INSTRUMENTS *EDIT ME*",
+  ENV_MORPH,
   0,  // Morph time: the default (stored XOR kMorphTimeDefault)
   ASYM_MODE_LAG,
   0,  // Drive
@@ -96,6 +97,9 @@ void Settings::Init() {
   }
   if (data_.asym_mode >= ASYM_MODE_LAST) {
     data_.asym_mode = ASYM_MODE_LAG;
+  }
+  if (data_.env_type >= ENV_TYPE_LAST) {
+    data_.env_type = ENV_MORPH;
   }
   if (data_.drive > 15) {
     data_.drive = 0;
@@ -289,6 +293,11 @@ const char* const quantization_values[] = {
     "KTOD",
     "JOGE" };
 
+// ENV: the envelope slots (envelope_shapes.h).
+const char* const env_type_values[] = {
+    "MRPH", "PNCH", "STAK", "CLAP", "BNCE", "GHST", "BLOM", "GATE",
+    "BELL", "HUMP", "SWEL", "STRS", "VIBE", "LOOP", "RAND", "GLTC" };
+
 const char* const asym_mode_values[] = {
     "LAG ",
     "SPLT",
@@ -391,13 +400,14 @@ const SettingMetadata Settings::metadata_[] = {
   { 0, 15, "SUB ", zero_to_fifteen_values },
   { 0, ASYM_MODE_LAST - 1, "AMOD", asym_mode_values },
   { 0, 15, "MORF", morph_time_values },
+  { 0, ENV_TYPE_LAST - 1, "ENV ", env_type_values },
   { 0, 0, "LOAD", NULL },  // voice presets (preset.h)
   { 0, 0, "SAVE", NULL },
   { 0, 0, "CAL.", NULL },
   { 0, 0, "ZERO", NULL },  // COARSE fully down = C (long press)
   { 0, 0, "    ", NULL },  // Placeholder for CV tester
   { 0, 0, "    ", NULL },  // Placeholder for marquee
-  { 0, 0, "LN13", NULL },  // Version string: MicroBraids-LNX step 13
+  { 0, 0, "LN14", NULL },  // Version string: MicroBraids-LNX step 14
 };
 
 /* static */
@@ -412,6 +422,7 @@ const Setting Settings::settings_order_[] = {
   SETTING_AD_VCA,
   SETTING_DRIVE,
   SETTING_SUB,
+  SETTING_ENV_TYPE,
   SETTING_ENV_ASYM,
   SETTING_ENV_JITTER,
   SETTING_ASYM_MODE,

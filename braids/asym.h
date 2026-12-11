@@ -79,8 +79,8 @@ class AsymShaper {
 
   // envelope 0..65535, amount 0..3840 (ASYM 0..15 in 1/256 steps). Writes
   // the VCA and filter envelopes.
-  inline void Process(uint16_t envelope, int32_t amount, AsymMode mode,
-                      uint16_t* vca, uint16_t* filter) {
+  BLOCK_RATE void Process(uint16_t envelope, int32_t amount, AsymMode mode,
+                          uint16_t* vca, uint16_t* filter) {
     int32_t y = envelope;
     int32_t a = amount;  // Q8
     // The delay line keeps running in every mode, so switching to LAG

@@ -38,7 +38,7 @@ namespace braids {
 typedef char PresetSettingsCheck[
     kPresetNumSettings == SETTING_LAST_EDITABLE_SETTING + 1 ? 1 : -1];
 typedef char PresetRecordCheck[sizeof(PresetRecord) == 16 ? 1 : -1];
-typedef char PresetBitsCheck[kPresetPackedBytes * 8 >= 86 ? 1 : -1];
+typedef char PresetBitsCheck[kPresetPackedBytes * 8 >= 90 ? 1 : -1];
 
 const uint32_t kPresetScratch = 0x801E400;
 const uint32_t kPresetBase = 0x801E800;

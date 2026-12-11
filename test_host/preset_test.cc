@@ -42,6 +42,7 @@ int main() {
   max_value[SETTING_SUB] = 15;
   max_value[SETTING_ASYM_MODE] = ASYM_MODE_LAST - 1;
   max_value[SETTING_MORPH_TIME] = 0;  // not stored
+  max_value[SETTING_ENV_TYPE] = ENV_TYPE_LAST - 1;
 
   int failures = 0;
   if (kPresetNumSettings != SETTING_LAST_EDITABLE_SETTING + 1) {

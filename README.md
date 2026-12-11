@@ -13,12 +13,13 @@ Firmware updates are in [firmware/](firmware).
 | Control | Stock Braids | MicroBraids-LNX |
 |---|---|---|
 | V/OCT + COARSE | pitch | pitch, **always snapped to semitones** |
-| FINE | fine tune | **envelope morph**: strike → drum → pluck → ring → bow → swell → pad → breath → reverse |
+| FINE | fine tune | **envelope**: with `ENV` on `MRPH` the morph strike → drum → pluck → ring → bow → swell → pad → breath → reverse; on the other slots the time scale, 8 ms – 6 s |
 | TIMBRE knob + jack | timbre | **filter cutoff**, 20 Hz – 13 kHz (the small knob next to it is the jack's attenuverter, as before) |
 | COLOR knob + jack | colour | a **timbre/colour path**, chosen with `PATH`, kept inside each model's bass-safe range (filter `OFF`: TIMBRE and COLOR as stock) |
 | FM jack | pitch FM | **preset CV**: a saved preset loads when the CV comes back to where it was saved (`META` on: shape select, as stock); no longer moves the pitch |
 | Menu `SAVE`, `LOAD` | – | voice presets, 99 slots, see below |
 | Menu `MORF` | – | how long a preset recalled by CV glides in: `OFF`, 0.1–10 s (default 5 s) |
+| Menu `ENV` | – | the envelope, 16 slots: `MRPH` (the FINE morph) and 15 shapes, see below |
 | Menu `VCA` | envelope → VCA on/off | envelope → VCA **depth 0–15** |
 | Menu `ASYM` | (was `DRFT`, VCO drift) | amount 0–15 of the `AMOD` mode (0: the envelope reaches VCA and filter unchanged) |
 | Menu `AMOD` | – | how the envelope reaches VCA and filter: `LAG` (filter up to 25 ms late, rounded, on a contrast curve, full level kept: pressure first, then the wind), `SPLT` (VCA opens early and lingers, filter opens late and closes early), `WOBL` (3–9 Hz filter wobble), `SLOW` (0.1–0.8 s filter glide with a slow drift), `FLUT` (20–80 Hz flutter, a growl), `FOLD` (folded filter envelope), `STEP` (staircase, 16 to 2 steps), `INVR` (filter closes on the hit), `BALL` (VCA chops faster and faster, a bouncing ball) |
@@ -53,12 +54,40 @@ Explore it (with jitter, ASYM, VCA depth and notes in a row) in
 different, like a hand on a drum: softer or harder, a little early or late, and
 sometimes a stick bounce right after the hit.
 
+**Envelope slots** (`ENV`): `MRPH` is the morph above. The other fifteen are
+shapes made of segments, in the spirit of breakpoint envelope generators (the
+Xaoc Devices Zadar's bounces, staircases, ratchets and random shapes) and of
+the WMD Javelin's punchy hold and accent stacking. FINE sets their time scale
+T, from 8 ms to 6 s, live, also during a note; a few parts keep fixed times
+(a clap's spacing, a punch's hold), so each shape keeps its character at any
+T. `AMOD`, `ASYM`, `VCA`, `FLT` and `JITR` (softer or harder, a little
+shorter or longer) work on every slot, and the display draws the chosen shape.
+
+| Slot | Shape |
+|---|---|
+| `MRPH` | the nine-state morph on FINE |
+| `PNCH` | punch: instant attack, a 6 ms hold at the top, then an exponential decay over T |
+| `STAK` | accent stack: like `PNCH`, but a hit that comes while the last one still sounds climbs a rung (55, 70, 85, 100%); after a rest it starts low again, so fast notes build up |
+| `CLAP` | four hits 9 ms apart, then the tail |
+| `BNCE` | a bouncing ball: each bounce lower and sooner, a little different at every strike |
+| `GHST` | a hit and a ghost note at 38% three quarters of T later |
+| `BLOM` | a hit that dips to a third, blooms back to 60%, then a long tail (2 T) |
+| `GATE` | a gate T long with soft 3 ms / 20 ms edges: organ, held notes |
+| `BELL` | a smooth bell curve, rise and fall T/2 each |
+| `HUMP` | two swells, the second bigger ("wah-WAH"), then a release |
+| `SWEL` | a rushing swell over T, cut off in 15 ms, like a reversed cymbal |
+| `STRS` | a staircase down: six levels, each held T/6 |
+| `VIBE` | a long decay (1.5 T) with a 5.5 Hz tremolo that deepens as the note fades |
+| `LOOP` | attack and decay again and again, one cycle per T, until the next trigger: pulses, a slow LFO, or a buzz at short T |
+| `RAND` | a new organic contour at every strike: three swells of random height and length, falling |
+| `GLTC` | glitch: the gate cut into nine random slices (some repeated, a stutter), each on or off, trending down |
+
 **The display** shows, for a moment, what you are turning: the envelope as a tiny
 line plot (FINE), the cutoff in Hz (TIMBRE), or the note being played (V/OCT +
 COARSE). Turning the encoder brings the model name back at once.
 
 **Presets** hold every menu setting of a voice (not the calibration, the
-marquee or the display brightness; the knobs are where they are). 99 slots,
+marquee (47 characters at most) or the display brightness; the knobs are where they are). 99 slots,
 kept through firmware updates.
 
 - `SAVE`: click, turn to a slot (`S 12`; `S*12` is in use and will be

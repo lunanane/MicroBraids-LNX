@@ -40,6 +40,15 @@ namespace braids {
 
 using namespace stmlib;
 
+// Block-rate code (4 kHz, once per block) is built for size: it costs a
+// fraction of a percent of the CPU, and flash is short. The sample-rate
+// loops stay fast.
+#ifdef __GNUC__
+#define BLOCK_RATE __attribute__((noinline, optimize("Os")))
+#else
+#define BLOCK_RATE
+#endif
+
 enum EnvelopeSegment {
   ENV_SEGMENT_ATTACK = 0,
   ENV_SEGMENT_DECAY = 1,
@@ -136,7 +145,7 @@ class Envelope {
     value_ = 0;
   }
 
-  inline uint16_t Render() {
+  BLOCK_RATE uint16_t Render() {
     if (segment_ == ENV_SEGMENT_DEAD) {
       value_ = 0;
       return 0;
@@ -229,6 +238,8 @@ class Envelope {
     return rng_ >> 16;
   }
 
+ public:
+  // Shared with EnvelopeShapes (envelope_shapes.h).
   static inline uint32_t Increment(int32_t index_8_8) {
     if (index_8_8 < 0) {
       index_8_8 = 0;
@@ -268,6 +279,8 @@ class Envelope {
     }
     return linear + ((bent - linear) * amount >> 6);
   }
+
+ private:
 
   // Shape, from the morph.
   int32_t attack_;
